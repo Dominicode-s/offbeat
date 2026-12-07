@@ -1,13 +1,18 @@
 # Build output
-/bin/
+bin/
+obj/
 /dist/
-*.exe
-*.syso
+/artifacts/
+TestResults/
+*.binlog
 
-# Go
-*.test
-*.out
-coverage.*
+# IDEs
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.DotSettings.user
 
 # Local data
 *.db
@@ -15,12 +20,10 @@ coverage.*
 *.db-wal
 *.db-shm
 
-# Editors / OS
-.idea/
-.vscode/
-*.swp
+# OS
 .DS_Store
 Thumbs.db
 
 # Secrets
 .env
+appsettings.*.local.json
