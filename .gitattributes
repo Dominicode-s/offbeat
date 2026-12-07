@@ -6,3 +6,5 @@
 *.mp3 binary
 *.ttf binary
 *.otf binary
+*.cmd text eol=crlf
+*.bat text eol=crlf

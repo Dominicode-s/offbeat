@@ -1,11 +1,22 @@
 <Project>
   <PropertyGroup>
+    <!-- A future multi-targeted project (e.g. a netstandard2.0 analyzer) must clear this:
+         <TargetFramework></TargetFramework> alongside its <TargetFrameworks>. -->
     <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- Pinned rather than "latest" so a new SDK feature band can't add errors to unchanged code. -->
+    <AnalysisLevel>10.0-recommended</AnalysisLevel>
+    <!-- The exe ships as a single file: flag APIs that break there (e.g. Assembly.Location) in every project, at build time. -->
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Package audit">
+    <!-- Newly published advisories stay visible as warnings but don't break every PR at once.
+         CI fails on them in a separate step (see ci.yml). -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
   </PropertyGroup>
 
   <PropertyGroup Label="Documentation">
@@ -15,19 +26,21 @@
   </PropertyGroup>
 
   <PropertyGroup Label="Version">
-    <!-- CI overrides these with -p:Version=... and -p:SourceRevisionId=... -->
+    <!-- Release builds will set -p:Version (#31). The commit is stamped automatically via SourceLink. -->
     <Version>0.0.0</Version>
     <Authors>Offbeat contributors</Authors>
     <Product>Offbeat</Product>
   </PropertyGroup>
 
   <ItemGroup Label="Audit suppressions">
-    <!-- osu-framework depends on SixLabors.ImageSharp 3.1.11. These advisories
-         are in TIFF encode/decode, ICC profile parsing and histogram
-         equalisation; Offbeat only decodes PNG textures it ships itself.
-         The fixed 3.2.x line requires a Six Labors licence key for Release
-         builds, so we stay on the framework's version. Revisit when the
-         framework updates, or before loading user-supplied images. -->
+    <!-- osu-framework depends on SixLabors.ImageSharp 3.1.11. These advisories are in TIFF
+         encode/decode, ICC profile parsing and histogram equalisation. The framework only ever
+         decodes through a configuration limited to PNG, JPEG, GIF, BMP and WebP
+         (TextureUpload.DECODER_OPTIONS), plus the app's own icon.
+
+         These suppressions stop being valid if Offbeat code ever calls Image.Load with the default
+         configuration, e.g. on user-supplied images. The fixed 3.2.x line needs a Six Labors licence
+         key for Release builds, so we stay on the framework's version until it updates. -->
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-gwg2-r3hj-4w44" />
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j3p4-wp97-rph4" />
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j9gm-c75j-xc9q" />

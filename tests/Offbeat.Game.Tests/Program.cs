@@ -7,9 +7,9 @@ namespace Offbeat.Game.Tests
     {
         public static void Main()
         {
-            using (GameHost host = Host.GetSuitableDesktopHost("visual-tests"))
-            using (var game = new OffbeatTestBrowser())
-                host.Run(game);
+            using GameHost host = Host.GetSuitableDesktopHost("offbeat-visual-tests", new HostOptions { FriendlyGameName = "Offbeat visual tests" });
+            using var game = new OffbeatTestBrowser();
+            host.Run(game);
         }
     }
 }

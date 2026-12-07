@@ -39,3 +39,16 @@ jobs:
           name: offbeat-win-x64
           path: dist/Offbeat.exe
           if-no-files-found: error
+
+  audit:
+    # Kept separate from the build so a newly published advisory shows up as its own red check
+    # without blocking unrelated work. Reviewed suppressions live in Directory.Build.props.
+    name: Package audit
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Restore with advisories as errors
+        run: dotnet restore Offbeat.slnx --force-evaluate -p:WarningsNotAsErrors= -p:TreatWarningsAsErrors=true
