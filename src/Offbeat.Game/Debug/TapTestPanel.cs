@@ -186,7 +186,7 @@ namespace Offbeat.Game.Debug
             if (stats.Count >= MIN_RUN_TAPS)
             {
                 runs.Add(stats);
-                history.AddParagraph(describe(runs.Count, stats));
+                showHistory();
                 StatusText = runs.Count > 1
                     ? "Run it again to see how consistent the means are."
                     : "Run it a few more times: on the same setup the means should agree within a few milliseconds.";
@@ -276,6 +276,16 @@ namespace Offbeat.Game.Debug
             }
 
             range.Value = runs.Count < 2 ? "–" : milliseconds(RunComparison.RangeOfMeansNanos(runs), signed: false);
+        }
+
+        /// <summary>The last few runs (the range above covers them all), so the screen never overflows.</summary>
+        private void showHistory()
+        {
+            const int shown = 5;
+            history.Clear();
+
+            for (int i = Math.Max(0, runs.Count - shown); i < runs.Count; i++)
+                history.AddParagraph(describe(i + 1, runs[i]));
         }
 
         private static string describe(int run, HitErrorStats stats) =>
