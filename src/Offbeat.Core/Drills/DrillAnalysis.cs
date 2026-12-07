@@ -97,18 +97,32 @@ namespace Offbeat.Core.Drills
             }
         }
 
-        /// <summary>For a speed test: taps, and the rate over the time from the first tap to the last.</summary>
+        /// <summary>
+        /// For a speed test: the taps that count (not chatter), the time, and the rate. A timed test's rate is over its whole
+        /// time limit, whenever the tapping stopped; a counted test's is over the time it took to reach its target, and is 0
+        /// if it didn't.
+        /// </summary>
         public (int Taps, double Seconds, double TapsPerSecond) Speed
         {
             get
             {
                 var taps = Set.Judge.Taps;
-                if (taps.Count < 2)
-                    return (taps.Count, 0, 0);
+                int counted = taps.Count - ChatterTaps.Count;
 
-                // Rate between taps: n taps span n − 1 intervals.
-                double seconds = (taps[^1].TimeNanos - taps[0].TimeNanos) / 1e9;
-                return (taps.Count, seconds, seconds > 0 ? (taps.Count - 1) / seconds : 0);
+                if (Set.Chart.TimeLimitNanos is long limit)
+                {
+                    double seconds = limit / 1e9;
+                    return (counted, seconds, seconds > 0 ? counted / seconds : 0);
+                }
+
+                if (Set.Chart.TapTarget is int target && taps.Count >= target && target >= 2)
+                {
+                    // n taps span n − 1 intervals; chatter doesn't count, but the clock ran until the target was reached.
+                    double seconds = (taps[target - 1].TimeNanos - taps[0].TimeNanos) / 1e9;
+                    return (counted, seconds, seconds > 0 ? (counted - 1) / seconds : 0);
+                }
+
+                return (counted, 0, 0);
             }
         }
 
@@ -119,12 +133,15 @@ namespace Offbeat.Core.Drills
             if (notes == 0)
                 return result;
 
-            int size = Math.Max(MIN_WINDOW_NOTES, (int)Math.Ceiling(notes / (double)TARGET_WINDOWS));
-            var errors = new List<double>(size);
+            // Split evenly, so no window is a short leftover: at most TARGET_WINDOWS, each at least MIN_WINDOW_NOTES (when
+            // there are that many notes at all).
+            int windowCount = Math.Clamp(notes / MIN_WINDOW_NOTES, 1, TARGET_WINDOWS);
+            var errors = new List<double>(notes / windowCount + 1);
 
-            for (int start = 0; start < notes; start += size)
+            for (int w = 0; w < windowCount; w++)
             {
-                int count = Math.Min(size, notes - start);
+                int start = (int)((long)w * notes / windowCount);
+                int count = (int)((long)(w + 1) * notes / windowCount) - start;
                 errors.Clear();
 
                 for (int i = start; i < start + count; i++)

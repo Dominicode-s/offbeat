@@ -56,7 +56,9 @@ namespace Offbeat.Game.Drills
                 },
             });
 
-            flow.Add(statRow(run.Spec, Summary));
+            // Wrong keys only mean something when notes expect a particular key.
+            bool keyed = run.Sets.Any(set => set.Chart.Notes.Any(n => n.Key != KeyRole.Any));
+            flow.Add(statRow(run.Spec, Summary, keyed));
 
             if (run.Spec is not SpeedTestDrill && run.Sets.Count > 0)
             {
@@ -126,7 +128,12 @@ namespace Offbeat.Game.Drills
             if (best == null)
                 return "Your first finished run of this drill.";
             if (s.IsBetterThan(best, spec))
-                return $"New personal best (was {headline(spec, best)}).";
+            {
+                // When the headline number ties, say what it was won on.
+                return headline(spec, best) == headline(spec, s) && spec is not SpeedTestDrill
+                    ? $"New personal best: a tighter UR than before ({(spec is BpmLadderDrill ? best.TopSetUnstableRate : best.UnstableRate).ToString("0", invariant)})."
+                    : $"New personal best (was {headline(spec, best)}).";
+            }
 
             return $"Personal best: {headline(spec, best)}" + spec switch
             {
@@ -135,7 +142,7 @@ namespace Offbeat.Game.Drills
             };
         }
 
-        private static FillFlowContainer statRow(DrillSpec spec, DrillSummary s)
+        private static FillFlowContainer statRow(DrillSpec spec, DrillSummary s, bool keyed)
         {
             var row = new FillFlowContainer
             {
@@ -161,6 +168,10 @@ namespace Offbeat.Game.Drills
             row.Add(stat("100", s.Ok.ToString(invariant)));
             row.Add(stat("50", s.Meh.ToString(invariant)));
             row.Add(stat("Miss", s.Miss.ToString(invariant)));
+
+            if (keyed)
+                row.Add(stat("Wrong key", s.WrongKeys.ToString(invariant)));
+
             return row;
         }
 
@@ -212,8 +223,8 @@ namespace Offbeat.Game.Drills
 
             if (taps > 0)
             {
-                string first = $"{keys.Describe().Split(' ')[0]} / left button";
-                string second = $"{keys.Describe().Split(' ')[1]} / right button";
+                string first = $"{keys.PrimaryName} / left button";
+                string second = $"{keys.SecondaryName} / right button";
                 string balance = $"{first}: {primary.Taps} taps ({percent0(primary.Taps, taps)})";
                 string other = $"{second}: {secondary.Taps} ({percent0(secondary.Taps, taps)})";
 

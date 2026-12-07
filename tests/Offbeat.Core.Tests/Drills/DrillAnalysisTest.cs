@@ -54,8 +54,8 @@ namespace Offbeat.Core.Tests.Drills
             var analysis = play(chart, chart.Notes.Select(n => new DrillTap(n.TimeNanos, TapKey.Primary)));
 
             Assert.That(analysis.OverTime.Sum(w => w.Notes), Is.EqualTo(31));
-            Assert.That(analysis.OverTime.Select(w => w.FirstNote), Is.EqualTo(new[] { 0, 8, 16, 24 }), "at least 8 notes each");
-            Assert.That(analysis.OverTime[^1].Notes, Is.EqualTo(7));
+            Assert.That(analysis.OverTime.Select(w => w.Notes), Is.EqualTo(new[] { 10, 10, 11 }), "split evenly: no short leftover");
+            Assert.That(analysis.OverTime.Select(w => w.FirstNote), Is.EqualTo(new[] { 0, 10, 20 }));
             Assert.That(analysis.UnstableRateDrift, Is.Null, "quarters of 7 hits: too few to say");
         }
 
@@ -102,15 +102,52 @@ namespace Offbeat.Core.Tests.Drills
             Assert.That(play(chart, taps).ChatterTaps, Is.EqualTo(new[] { 1, 6 }));
         }
 
+        [TestCase(17, new[] { 8, 9 })]
+        [TestCase(129, new[] { 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9 })]
+        [TestCase(5, new[] { 5 })]
+        public void TestWindowsAreEven(int notes, int[] sizes)
+        {
+            var chart = stream(Math.Max(2, notes));
+            var analysis = play(chart, chart.Notes.Select(n => new DrillTap(n.TimeNanos, TapKey.Primary)));
+            Assert.That(analysis.OverTime.Select(w => w.Notes), Is.EqualTo(sizes));
+        }
+
         [Test]
-        public void TestSpeed()
+        public void TestTimedSpeedIsOverTheWholeTime()
         {
             var chart = new SpeedTestDrill { Seconds = 10 }.Generate();
             var taps = Enumerable.Range(0, 51).Select(i => new DrillTap(i * 100 * ms, (TapKey)(i % 2)));
             var analysis = play(chart, taps);
 
-            Assert.That(analysis.Speed, Is.EqualTo((51, 5.0, 10.0)), "51 taps over 5 s: 50 intervals, 10 per second");
+            Assert.That(analysis.Speed, Is.EqualTo((51, 10.0, 5.1)), "51 taps in a 10 s test, whenever they stopped");
             Assert.That(analysis.OverTime, Is.Empty);
+        }
+
+        [Test]
+        public void TestSpeedCantBeGamedWithTwoQuickTaps()
+        {
+            var chart = new SpeedTestDrill { Seconds = 10 }.Generate();
+            var analysis = play(chart, new[] { new DrillTap(0, TapKey.Primary), new DrillTap(1 * ms, TapKey.Secondary) });
+            Assert.That(analysis.Speed.TapsPerSecond, Is.EqualTo(0.2).Within(1e-9));
+        }
+
+        [Test]
+        public void TestChatterDoesntCountTowardsSpeed()
+        {
+            var chart = new SpeedTestDrill { Seconds = 1 }.Generate();
+            var taps = new[] { new DrillTap(0, TapKey.Primary), new DrillTap(3 * ms, TapKey.Primary), new DrillTap(100 * ms, TapKey.Secondary) };
+            Assert.That(play(chart, taps).Speed, Is.EqualTo((2, 1.0, 2.0)));
+        }
+
+        [Test]
+        public void TestCountedSpeedIsOverTheTimeToTheTarget()
+        {
+            var chart = new SpeedTestDrill { Taps = 50 }.Generate();
+            var analysis = play(chart, Enumerable.Range(0, 50).Select(i => new DrillTap(i * 100 * ms, (TapKey)(i % 2))));
+            Assert.That(analysis.Speed.TapsPerSecond, Is.EqualTo(10).Within(1e-9), "50 taps: 49 intervals in 4.9 s");
+
+            var short_ = play(chart, Enumerable.Range(0, 20).Select(i => new DrillTap(i * 100 * ms, (TapKey)(i % 2))));
+            Assert.That(short_.Speed.TapsPerSecond, Is.Zero, "didn't reach the target");
         }
 
         [Test]

@@ -31,7 +31,8 @@ namespace Offbeat.Game.Drills
             RangeMs = Math.Clamp(withHits.Length == 0 ? min_range_ms : withHits.Max(w => Math.Abs(w.MeanErrorMs) + w.UnstableRate / 10), min_range_ms, max_range_ms);
             RangeMs = Math.Ceiling(RangeMs / 10) * 10;
 
-            var plot = new Container { RelativeSizeAxes = Axes.X, Height = graph_height };
+            // Masked: a very wide spread stays inside the plot rather than covering the labels.
+            var plot = new Container { RelativeSizeAxes = Axes.X, Height = graph_height, Masking = true };
             plot.Add(new Box { RelativeSizeAxes = Axes.X, Height = 1, Anchor = Anchor.CentreLeft, Origin = Anchor.CentreLeft, Colour = OffbeatColours.RULE });
 
             for (int i = 0; i < windows.Count; i++)

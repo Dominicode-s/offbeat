@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using NUnit.Framework;
 using Offbeat.Core.Drills;
@@ -64,7 +65,7 @@ namespace Offbeat.Core.Tests.Drills
         [Test]
         public void TestSpeedTestRanksByRate()
         {
-            var spec = new SpeedTestDrill { Seconds = 10 };
+            var spec = new SpeedTestDrill { Taps = 50 };
             var chart = spec.Generate();
             DrillSetRun taps(int every) => new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, Enumerable.Range(0, 50).Select(i => new DrillTap(i * every * ms, TapKey.Primary))));
 
@@ -74,6 +75,40 @@ namespace Offbeat.Core.Tests.Drills
             Assert.That(fast.TapsPerSecond, Is.EqualTo(10).Within(1e-9));
             Assert.That(fast.IsBetterThan(slow, spec), Is.True);
             Assert.That(slow.IsBetterThan(fast, spec), Is.False);
+        }
+
+        [Test]
+        public void TestLenientAlternateCheckRanksWrongKeysFirst()
+        {
+            var spec = new AlternateCheckDrill { Bpm = 120, Notes = 16, Strict = false };
+            var chart = spec.Generate();
+            DrillSummary play(Func<int, TapKey> key, long error) =>
+                summary(spec, true, new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, chart.Notes.Select(n => new DrillTap(n.TimeNanos + (n.Index % 2 == 0 ? error : -error) * ms, key(n.Index))))));
+
+            var singleTapped = play(_ => TapKey.Primary, 0);
+            var alternatedLoosely = play(i => (TapKey)(i % 2), 40);
+
+            Assert.That(singleTapped.WrongKeys, Is.EqualTo(8));
+            Assert.That(singleTapped.Accuracy, Is.EqualTo(1), "lenient: wrong keys don't cost accuracy");
+            Assert.That(alternatedLoosely.IsBetterThan(singleTapped, spec), Is.True, "the drill checks alternation");
+        }
+
+        [Test]
+        public void TestLadderTieBreaksOnTheTopClearedSet()
+        {
+            var ladder = new BpmLadderDrill { StartBpm = 150, StepBpm = 10, NotesPerSet = 16, MaxUnstableRate = 120, MaxSets = 3 };
+
+            // Both clear 160. A fights on through 170 with loose hits; B gives up there. B's overall UR is lower; A's 160 set is tighter.
+            var a = summary(ladder, true, play(0, ladder.GenerateSet(0), 0, wobbleMs: 4), play(1, ladder.GenerateSet(1), 0, wobbleMs: 2),
+                play(2, ladder.GenerateSet(2), 0, wobbleMs: 30));
+            var b = summary(ladder, true, play(0, ladder.GenerateSet(0), 0, wobbleMs: 4), play(1, ladder.GenerateSet(1), 0, wobbleMs: 5),
+                play(2, ladder.GenerateSet(2), 0, take: 3));
+
+            Assert.That(a.TopBpm, Is.EqualTo(160));
+            Assert.That(b.TopBpm, Is.EqualTo(160));
+            Assert.That(b.UnstableRate, Is.LessThan(a.UnstableRate), "the trap");
+            Assert.That(a.TopSetUnstableRate, Is.EqualTo(20).Within(1e-9));
+            Assert.That(a.IsBetterThan(b, ladder), Is.True);
         }
 
         [Test]

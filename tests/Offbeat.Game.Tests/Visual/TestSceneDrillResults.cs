@@ -95,7 +95,7 @@ namespace Offbeat.Game.Tests.Visual
                 var taps = Enumerable.Range(0, 101).Select(i => new DrillTap(i * 80 * ms, (TapKey)(i % 2)));
                 return new DrillRun(spec, 8, new[] { new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, taps)) }, true);
             });
-            AddAssert("rate headline", () => results.Headline == "12.50 taps/s");
+            AddAssert("rate headline", () => results.Headline == "10.10 taps/s"); // 101 taps in 10 s
             AddAssert("no graph", () => results.Graph == null);
             AddAssert("balance without means", () => results.Notes.Any(n => n == "Z / left button: 51 taps (50%); X / right button: 50 (50%)."));
         }
