@@ -43,7 +43,8 @@ namespace Offbeat.Core.Tests.Timing
         // Above ~9.22 GHz a remainder over ~9.22e9 makes rem * 1e9 overflow on the fast path,
         // so these only pass if the 128-bit path is taken.
         [TestCase(19_999_999_999L, 10_000_000_000L, 1_999_999_999L, TestName = "10 GHz, remainder 9.99e9")]
-        [TestCase(9_223_372_036L, 9_223_372_037L, 999_999_999L, TestName = "first wide-path frequency, remainder f-1")]
+        // 9_223_372_037 * 1e9 is the first remainder product past long.MaxValue.
+        [TestCase(9_223_372_037L, 9_223_372_038L, 999_999_999L, TestName = "first overflowing frequency, remainder f-1")]
         [TestCase(-19_999_999_999L, 10_000_000_000L, -1_999_999_999L, TestName = "10 GHz, negative")]
         public void TestTicksToNanosWidePath(long ticks, long frequency, long expected)
         {

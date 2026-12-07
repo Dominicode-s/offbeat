@@ -28,17 +28,22 @@ namespace Offbeat.Core.Timing
             steps = Math.Max(steps, 1);
             callCostReads = Math.Max(callCostReads, 1);
 
-            // Warm up so tiered JIT has optimised the clock path; the first cold run otherwise
-            // reports about twice the real cost.
-            for (int i = 0; i < 50_000; i++)
-                nowNanos();
+            // Pass 1: call cost, as the fastest of several batches so a preempted batch doesn't count.
+            // Nothing but the reads is inside each timed region (each read includes one delegate call,
+            // about 1-2 ns). Caveat: tiered JIT only optimises after a ~100 ms delay, so the first
+            // measurement in a fresh process can read ~30% high. The debug screen re-measures
+            // periodically rather than trusting its first result.
+            const int batches = 8;
+            int perBatch = Math.Max(callCostReads / batches, 1);
+            double callCost = double.MaxValue;
 
-            // Pass 1: call cost. Nothing but the reads inside the timed region
-            // (each read includes one delegate call, about 1-2 ns).
-            long start = Stopwatch.GetTimestamp();
-            for (int i = 0; i < callCostReads; i++)
-                nowNanos();
-            double callCost = Clock.TicksToNanos(Stopwatch.GetTimestamp() - start) / (double)callCostReads;
+            for (int b = 0; b < batches; b++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                for (int i = 0; i < perBatch; i++)
+                    nowNanos();
+                callCost = Math.Min(callCost, Clock.TicksToNanos(Stopwatch.GetTimestamp() - start) / (double)perBatch);
+            }
 
             // Pass 2: steps.
             long[] diffs = new long[steps];
