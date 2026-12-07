@@ -35,13 +35,24 @@ namespace Offbeat.Core.Scoring
     }
 
     /// <summary>
-    /// Compares repeated runs of the same test: if the hardware and the player are consistent, the run means
-    /// should agree closely. The plan's check for the timing core: spread of means under ~3 ms.
+    /// Compares repeated runs of the same test: if the hardware and the player are consistent, the run means should
+    /// agree closely. The plan's check for the timing core is that they agree within ~3 ms.
     /// </summary>
     public static class RunComparison
     {
-        /// <summary>Population standard deviation of the run means, in nanoseconds (0 for fewer than two runs).</summary>
-        public static double SpreadOfMeansNanos(IReadOnlyCollection<HitErrorStats> runs)
+        /// <summary>
+        /// Difference between the highest and lowest run mean, in nanoseconds (0 for fewer than two runs). The plainest
+        /// reading of "the means agree within 3 ms", and with only a handful of runs it doesn't understate the spread the
+        /// way a standard deviation does.
+        /// </summary>
+        public static double RangeOfMeansNanos(IReadOnlyCollection<HitErrorStats> runs)
+        {
+            ArgumentNullException.ThrowIfNull(runs);
+            return runs.Count < 2 ? 0 : runs.Max(r => r.MeanNanos) - runs.Min(r => r.MeanNanos);
+        }
+
+        /// <summary>Sample (n−1) standard deviation of the run means, in nanoseconds (0 for fewer than two runs).</summary>
+        public static double SampleSdOfMeansNanos(IReadOnlyCollection<HitErrorStats> runs)
         {
             ArgumentNullException.ThrowIfNull(runs);
 
@@ -49,7 +60,7 @@ namespace Offbeat.Core.Scoring
                 return 0;
 
             double mean = runs.Average(r => r.MeanNanos);
-            return Math.Sqrt(runs.Sum(r => (r.MeanNanos - mean) * (r.MeanNanos - mean)) / runs.Count);
+            return Math.Sqrt(runs.Sum(r => (r.MeanNanos - mean) * (r.MeanNanos - mean)) / (runs.Count - 1));
         }
     }
 }

@@ -3,31 +3,33 @@ using System.Collections.Generic;
 using System.Globalization;
 using Offbeat.Core.Input;
 using Offbeat.Core.Scoring;
-
 using Offbeat.Game.Audio;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Input;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
-using osu.Framework.Graphics.Sprites;
-
 using TimingClock = Offbeat.Core.Timing.Clock;
 
 namespace Offbeat.Game.Debug
 {
     /// <summary>
     /// The timing core's end-to-end check from the plan: tap along to a 120 BPM click for 60 seconds. Repeat runs on
-    /// the same hardware should agree: the spread of their means should be under ~3 ms.
+    /// the same hardware should agree: their means within ~3 ms of each other.
     /// </summary>
     /// <remarks>
-    /// Any key or mouse button counts as a tap. Taps are judged against the metronome's beat times, both in the same
-    /// clock domain, so this exercises input, audio and their mapping together.
+    /// Keyboard keys count as taps (mouse clicks don't, so clicking the UI never scores). Taps are judged against the
+    /// metronome's beat times, both in the same clock domain, so this exercises input, audio and their mapping together.
+    /// Only runs that reach the end of the window with enough taps are compared.
     /// </remarks>
     public partial class TapTestPanel : CompositeDrawable
     {
         public const double BPM = 120;
         public const int WARM_UP_TAPS = 4;
+
+        /// <summary>Counted taps a completed run needs to join the comparison (out of ~116 possible).</summary>
+        public const int MIN_RUN_TAPS = 60;
+
         public static readonly TimeSpan DURATION = TimeSpan.FromSeconds(60);
         private static readonly TimeSpan lead_in = TimeSpan.FromSeconds(1);
         private static readonly CultureInfo invariant = CultureInfo.InvariantCulture;
@@ -42,7 +44,7 @@ namespace Offbeat.Game.Debug
 
         private OffbeatButton startButton = null!;
         private TextFlowContainer status = null!;
-        private Stat mean = null!, taps = null!, median = null!, unstableRate = null!, spread = null!;
+        private Stat mean = null!, taps = null!, median = null!, unstableRate = null!, range = null!;
         private TextFlowContainer history = null!;
 
         private Metronome? metronome;
@@ -50,6 +52,7 @@ namespace Offbeat.Game.Debug
         private long endTime;
         private double lastRefresh;
         private int shownCount = -1;
+        private string statusText = string.Empty;
 
         public bool IsRunning => session != null;
 
@@ -59,12 +62,17 @@ namespace Offbeat.Game.Debug
             get => statusText;
             private set
             {
+                // TextFlowContainer rebuilds a sprite per word on every set: only when it actually changes.
+                if (value == statusText)
+                    return;
+
                 statusText = value;
                 status.Text = value;
             }
         }
 
-        private string statusText = string.Empty;
+        /// <summary>Completed runs, oldest first.</summary>
+        public IReadOnlyList<HitErrorStats> Runs => runs;
 
         [BackgroundDependencyLoader]
         private void load()
@@ -89,20 +97,19 @@ namespace Offbeat.Game.Debug
                     {
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
-                        Text = $"Tap any key on every click for {DURATION.TotalSeconds.ToString(invariant)} s at {BPM.ToString(invariant)} BPM. The first {WARM_UP_TAPS} taps are a warm-up.",
                     },
                     mean = new Stat("Mean (positive is late)", OffbeatFont.FIGURE),
                     new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(64, 0),
+                        Spacing = new osuTK.Vector2(40, 0),
                         Children = new Drawable[]
                         {
                             taps = new Stat("Taps"),
                             median = new Stat("Median"),
                             unstableRate = new Stat("Unstable rate"),
-                            spread = new Stat("Spread of run means"),
+                            range = new Stat("Range of run means"),
                         },
                     },
                     history = new TextFlowContainer(t =>
@@ -116,18 +123,22 @@ namespace Offbeat.Game.Debug
                     },
                 },
             };
+
+            StatusText = $"Tap any key on every click for {DURATION.TotalSeconds.ToString(invariant)} s at {BPM.ToString(invariant)} BPM. "
+                         + $"The first {WARM_UP_TAPS.ToString(invariant)} taps are a warm-up.";
         }
 
         protected override void LoadComplete()
         {
             base.LoadComplete();
             timedInput.EventReceived += onInput;
+            metronomeHost.MetronomeChanged += onMetronomeChanged;
         }
 
         private void toggle()
         {
             if (IsRunning)
-                finish();
+                abort("Stopped. Runs only count when they reach the end.");
             else
                 start();
         }
@@ -144,36 +155,72 @@ namespace Offbeat.Game.Debug
 
             metronome.Volume = 1;
             metronome.Start(BPM, lead_in, accentEvery: 4);
+
+            // The window starts at beat 0, not now: a full run always has the same number of beats.
+            if (!metronome.TryGetBeatTime(0, out long beat0))
+            {
+                metronome.Stop();
+                StatusText = "The audio clock isn't ready yet. Try again in a moment.";
+                return;
+            }
+
             session = new TapSession(WARM_UP_TAPS);
-            endTime = TimingClock.Now + (long)(lead_in + DURATION).TotalNanoseconds;
+            endTime = beat0 + (long)DURATION.TotalNanoseconds;
             shownCount = -1;
 
             startButton.Text = "Stop";
+            startButton.Primary = true;
             mean.Highlighted = false;
         }
 
-        private void finish()
+        private void complete()
         {
             metronome?.Stop();
+            var stats = session!.Stats;
+            session = null;
 
-            if (session != null && session.Stats.Count > 0)
+            if (stats.Count >= MIN_RUN_TAPS)
             {
-                runs.Add(session.Stats);
-                history.AddParagraph(describe(runs.Count, session.Stats));
+                runs.Add(stats);
+                history.AddParagraph(describe(runs.Count, stats));
+                StatusText = runs.Count > 1
+                    ? "Run it again to see how consistent the means are."
+                    : "Run it a few more times: on the same setup the means should agree within a few milliseconds.";
+            }
+            else
+            {
+                StatusText = $"Only {stats.Count.ToString(invariant)} taps counted (needs {MIN_RUN_TAPS.ToString(invariant)}), so this run isn't compared.";
             }
 
+            showIdle();
+        }
+
+        private void abort(string reason)
+        {
+            metronome?.Stop();
             session = null;
+            StatusText = reason;
+            showIdle();
+        }
+
+        private void showIdle()
+        {
             startButton.Text = "Start tap test";
+            // Once a result is shown it carries the accent; the button steps back.
             mean.Highlighted = runs.Count > 0;
-            StatusText = runs.Count > 1
-                ? "Run it again to see how consistent the means are."
-                : "Run it a few more times: on the same setup the means should agree within a few milliseconds.";
+            startButton.Primary = runs.Count == 0;
             refresh(force: true);
+        }
+
+        private void onMetronomeChanged(Metronome? replacement)
+        {
+            if (session != null)
+                abort("The audio device changed, so this run was discarded.");
         }
 
         private void onInput(TimedInputEvent e)
         {
-            if (session == null || metronome == null || !e.IsPress)
+            if (session == null || metronome == null || e.Kind != InputKind.KeyDown || e.Time > endTime)
                 return;
 
             if (metronome.TryGetNearestBeat(e.Time, out long beat, out long beatTime))
@@ -184,8 +231,10 @@ namespace Offbeat.Game.Debug
         {
             base.Update();
 
-            if (session != null && TimingClock.Now >= endTime)
-                finish();
+            // Input for this frame has already been delivered (the pump updates before screens). Wait half a beat past
+            // the window so a slightly late tap on the last beat still counts.
+            if (session != null && TimingClock.Now >= endTime + (long)(30e9 / BPM))
+                complete();
 
             refresh(force: false);
         }
@@ -223,7 +272,7 @@ namespace Offbeat.Game.Debug
                 unstableRate.Value = stats.UnstableRate.ToString("0.0", invariant);
             }
 
-            spread.Value = runs.Count < 2 ? "–" : milliseconds(RunComparison.SpreadOfMeansNanos(runs), signed: false);
+            range.Value = runs.Count < 2 ? "–" : milliseconds(RunComparison.RangeOfMeansNanos(runs), signed: false);
         }
 
         private static string describe(int run, HitErrorStats stats) =>
@@ -238,6 +287,7 @@ namespace Offbeat.Game.Debug
                 metronome?.Stop();
 
             timedInput.EventReceived -= onInput;
+            metronomeHost.MetronomeChanged -= onMetronomeChanged;
             base.Dispose(isDisposing);
         }
     }

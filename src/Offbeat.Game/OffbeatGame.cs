@@ -60,11 +60,11 @@ namespace Offbeat.Game
             foreach (var mouse in host.AvailableInputHandlers.OfType<MouseHandler>())
                 mouse.UseRelativeMode.Value = false;
 
-            Child = shell = new OffbeatShell();
+            // The input pump and metronome host first: children update in order, so this frame's input events are
+            // delivered before any screen's Update runs.
+            Children = new Drawable[] { timedInput, metronome, shell = new OffbeatShell() };
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Timing", () => new TimingScreen());
-            Add(timedInput);
-            Add(metronome);
         }
 
         protected override void LoadComplete()

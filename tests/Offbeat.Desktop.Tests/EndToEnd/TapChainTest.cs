@@ -16,10 +16,12 @@ namespace Offbeat.Desktop.Tests.EndToEnd
 {
     /// <summary>
     /// The whole timing chain with the human taken out: the real metronome (silent) and the real Raw Input listener,
-    /// with a key press injected at each beat's predicted time, scored the way the tap test scores a player. What's left
-    /// is the system's own error: injection and input-stack latency plus clock mapping error.
+    /// with a key press injected at each beat's predicted time, scored the way the tap test scores a player.
     /// </summary>
     /// <remarks>
+    /// Injection and scoring both use the same audio clock mapping, so this proves the chain is consistent and measures
+    /// the input stack's latency and jitter (SendInput to timestamp); it can't detect a constant error in the mapping
+    /// itself, and it isn't the plan's human repeat-run check (that's the tap test on the Timing screen).
     /// Needs an audio device and input injection, so it's skipped on CI runners (no audio). It sends F24 presses, a key
     /// no keyboard has.
     /// </remarks>
@@ -72,8 +74,8 @@ namespace Offbeat.Desktop.Tests.EndToEnd
                 TestContext.Out.WriteLine($"run {run + 1}: {stats.Count} taps, mean {stats.MeanNanos / 1e6:+0.000;-0.000} ms, sd {stats.StandardDeviationNanos / 1e6:0.000} ms, UR {stats.UnstableRate:0.00}");
             }
 
-            double spread = RunComparison.SpreadOfMeansNanos(runs);
-            TestContext.Out.WriteLine($"spread of means {spread / 1e6:0.000} ms");
+            double spread = RunComparison.RangeOfMeansNanos(runs);
+            TestContext.Out.WriteLine($"range of means {spread / 1e6:0.000} ms");
 
             Assert.Multiple(() =>
             {
@@ -101,8 +103,9 @@ namespace Offbeat.Desktop.Tests.EndToEnd
             {
                 Assert.That(metronome.TryGetBeatTime(beat, out long beatTime), Is.True);
 
-                // Sleep most of the way, then spin to the beat: the injection time is the "player".
-                while (beatTime - TimingClock.Now > 3_000_000)
+                // Sleep most of the way, then spin to the beat: the injection time is the "player". Sleep only while more
+                // than 20 ms away, so even a coarse (15.6 ms) system timer can't make it overshoot.
+                while (beatTime - TimingClock.Now > 20_000_000)
                     Thread.Sleep(1);
                 while (TimingClock.Now < beatTime)
                 {

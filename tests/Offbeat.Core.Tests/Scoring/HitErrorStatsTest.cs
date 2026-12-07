@@ -46,8 +46,10 @@ namespace Offbeat.Core.Tests.Scoring
                 new HitErrorStats(60, 14 * ms, 0, 0),
             };
 
-            Assert.That(RunComparison.SpreadOfMeansNanos(runs), Is.EqualTo(Math.Sqrt(8.0 / 3) * ms).Within(1));
-            Assert.That(RunComparison.SpreadOfMeansNanos(runs[..1]), Is.Zero);
+            Assert.That(RunComparison.RangeOfMeansNanos(runs), Is.EqualTo(4 * ms));
+            Assert.That(RunComparison.SampleSdOfMeansNanos(runs), Is.EqualTo(2 * ms).Within(1));
+            Assert.That(RunComparison.RangeOfMeansNanos(runs[..1]), Is.Zero);
+            Assert.That(RunComparison.SampleSdOfMeansNanos(runs[..1]), Is.Zero);
         }
     }
 }

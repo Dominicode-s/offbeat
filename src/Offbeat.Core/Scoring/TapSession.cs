@@ -43,11 +43,12 @@ namespace Offbeat.Core.Scoring
             if (Math.Abs(error) > beatIntervalNanos / 2)
                 return null;
 
-            if (seen++ < warmUpTaps)
+            // A double tap on the same beat is noise, not a second measurement (during the warm-up too: four quick taps on
+            // one beat mustn't use up the whole warm-up).
+            if (!hitBeats.Add(beat))
                 return null;
 
-            // A double tap on the same beat is noise, not a second measurement.
-            if (!hitBeats.Add(beat))
+            if (seen++ < warmUpTaps)
                 return null;
 
             errors.Add(error);

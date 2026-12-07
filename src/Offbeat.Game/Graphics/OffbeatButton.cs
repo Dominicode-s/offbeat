@@ -15,7 +15,7 @@ namespace Offbeat.Game.Graphics
     {
         private readonly Box outline;
         private readonly SpriteText label;
-        private readonly bool primary;
+        private bool primary;
 
         public OffbeatButton(string text, Action action, bool primary = false)
         {
@@ -49,11 +49,27 @@ namespace Offbeat.Game.Graphics
             set => label.Text = value;
         }
 
+        /// <summary>
+        /// Whether this is the screen's primary action (accent label). Turn it off once something else on the screen
+        /// carries the accent, e.g. a result: docs/design.md allows one or two accented things per screen.
+        /// </summary>
+        public bool Primary
+        {
+            get => primary;
+            set
+            {
+                primary = value;
+                updateColour();
+            }
+        }
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
-            Enabled.BindValueChanged(e => label.FadeColour(e.NewValue ? (primary ? OffbeatColours.SIGNAL : OffbeatColours.PAPER) : OffbeatColours.MUTED, 80), true);
+            Enabled.BindValueChanged(_ => updateColour(), true);
         }
+
+        private void updateColour() => label.FadeColour(!Enabled.Value ? OffbeatColours.MUTED : primary ? OffbeatColours.SIGNAL : OffbeatColours.PAPER, 80);
 
         protected override bool OnHover(HoverEvent e)
         {

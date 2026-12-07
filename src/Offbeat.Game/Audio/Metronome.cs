@@ -79,7 +79,7 @@ namespace Offbeat.Game.Audio
         private long residualSum;
         private long observations, worstBias, worstReadError;
         private double bufferedFrames = -1;
-        private volatile bool running = true, lost;
+        private volatile bool running = true, lost, disposed;
 
         private Metronome(int stream, int sampleRate, StreamProcedure procedure, ClickTrack track, int bassLatencyMs, string device)
         {
@@ -102,7 +102,7 @@ namespace Offbeat.Game.Audio
             get
             {
                 lock (fitLock)
-                    return fit.IsReady;
+                    return fit.IsReady && !lost && !disposed;
             }
         }
 
@@ -226,7 +226,8 @@ namespace Offbeat.Game.Audio
         {
             lock (fitLock)
             {
-                if (!fit.IsReady)
+                // A lost or disposed stream's mapping is frozen: answering from it would score taps against a dead beat.
+                if (!fit.IsReady || lost || disposed)
                 {
                     time = 0;
                     return false;
@@ -246,7 +247,7 @@ namespace Offbeat.Game.Audio
             double frame;
             lock (fitLock)
             {
-                if (!fit.IsReady)
+                if (!fit.IsReady || lost || disposed)
                     return false;
 
                 frame = fit.FrameAt(time);
@@ -277,6 +278,7 @@ namespace Offbeat.Game.Audio
 
         public void Dispose()
         {
+            disposed = true;
             running = false;
             if (sampler.IsAlive)
                 sampler.Join(TimeSpan.FromSeconds(1));
