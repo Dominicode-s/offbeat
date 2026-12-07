@@ -115,8 +115,10 @@ namespace Offbeat.Core.Drills
             CheckRange(Seconds, 5, 600, nameof(Seconds));
             CheckDefined(TapStyle, nameof(TapStyle));
 
-            // The end is inclusive: up to floor(seconds × quarters per second) + 1 notes.
-            if (Math.Floor(Seconds * Math.Max(StartBpm, EndBpm) / 15) + 1 > MAX_NOTES)
+            // Every gap is at least the (rounded) gap at the fastest tempo, and the end is inclusive: at most
+            // duration / that gap + 1 notes. The same rounding as the generator, so the bound is exact for a steady tempo.
+            long shortestGap = TickTime(QUARTER, Math.Max(StartBpm, EndBpm));
+            if (Seconds * 1_000_000_000L / shortestGap + 1 > MAX_NOTES)
                 throw new ArgumentException($"At most {MAX_NOTES} notes: shorten it or slow it down.", nameof(Seconds));
         }
 
