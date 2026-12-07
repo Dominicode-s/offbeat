@@ -1,9 +1,11 @@
 {
-  "count": 128,
+  "count": 126,
   "outliers": 2,
-  "meanNanos": -7097241.727,
-  "medianNanos": -5970247.0,
-  "populationSdNanos": 19992209.752,
-  "unstableRate": 199.922098,
-  "halfWidthNanos": 3477082.622
+  "meanNanos": -7409589.286,
+  "medianNanos": -6501035.5,
+  "populationSdNanos": 19994651.995,
+  "allUnstableRate": 354.795532,
+  "halfWidthNanos": 3505217.042,
+  "settled": false,
+  "stopAtCount": 128
 }
