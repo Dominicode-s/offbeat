@@ -64,7 +64,7 @@ namespace Offbeat.Game.Online
         /// <summary>The server said the session isn't (or is no longer) valid.</summary>
         public bool Unauthorised { get; init; }
 
-        /// <summary>Trying again won't help (e.g. the client is too old).</summary>
+        /// <summary>Trying again won't help: the server refused it (400), the client is too old, or it's gone.</summary>
         public bool Permanent { get; init; }
     }
 
@@ -191,7 +191,11 @@ namespace Offbeat.Game.Online
             {
                 string body = await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false);
                 using var json = System.Text.Json.JsonDocument.Parse(body);
-                return json.RootElement.TryGetProperty("detail", out var detail) && detail.GetString() is { Length: > 0 and < 300 } text ? text : null;
+                return json.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                       && json.RootElement.TryGetProperty("detail", out var detail) && detail.ValueKind == System.Text.Json.JsonValueKind.String
+                       && detail.GetString() is { Length: > 0 and < 300 } text
+                    ? text
+                    : null;
             }
             catch (System.Text.Json.JsonException)
             {
@@ -222,7 +226,7 @@ namespace Offbeat.Game.Online
                     if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge)
                         throw new OnlineException("The server doesn't take that (any more).") { Permanent = true };
                     if (response.StatusCode == HttpStatusCode.BadRequest)
-                        throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "The server didn't accept that. Try again.");
+                        throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "The server didn't accept that.") { Permanent = true };
                     if (!response.IsSuccessStatusCode)
                         throw new OnlineException($"The server answered {(int)response.StatusCode}.");
 

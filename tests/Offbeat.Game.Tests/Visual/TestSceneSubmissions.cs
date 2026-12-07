@@ -118,6 +118,23 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
+        public void TestRejectedRunsAreFinal()
+        {
+            StoredRun run = null!;
+            show();
+            AddStep("a run the server refuses", () =>
+            {
+                server.RunsStatus = HttpStatusCode.BadRequest;
+                submissions.Submit(run = save(FakeServer.RANKED), r => report = r);
+            });
+            AddUntilStep("its reason shown", () => report == "Nothing was played.");
+            AddAssert("not retried", () => runs.Submission(run.Id) == "error: Nothing was played.");
+            AddStep("retry what's waiting", () => submissions.RetryPending());
+            AddWaitStep("give it time", 10);
+            AddAssert("not sent again", () => server.Submitted == 1);
+        }
+
+        [Test]
         public void TestFlaggedRunsAreExplained()
         {
             show();

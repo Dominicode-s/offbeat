@@ -216,7 +216,7 @@ namespace Offbeat.Game.Online
                     ? "Sent to the leaderboard."
                     : "Sent to the leaderboard, where it's waiting for a review before it's shown.";
             }
-            catch (OnlineException e) when (e.Permanent || (!e.Unauthorised && e.Message.StartsWith("The server didn't accept", StringComparison.Ordinal)))
+            catch (OnlineException e) when (e.Permanent)
             {
                 runs.SetSubmission(id, "error: " + e.Message);
                 return e.Message;

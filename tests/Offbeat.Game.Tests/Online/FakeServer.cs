@@ -76,7 +76,9 @@ namespace Offbeat.Game.Tests.Online
                     Submitted++;
                     return RunsStatus == HttpStatusCode.Created
                         ? json(HttpStatusCode.Created, "{\"runId\":" + Submitted + ",\"status\":\"" + RunStatus + "\",\"flags\":[],\"accuracy\":1,\"unstableRate\":50,\"tapsPerSecond\":0,\"topBpm\":0}")
-                        : new HttpResponseMessage(RunsStatus);
+                        : RunsStatus == HttpStatusCode.BadRequest
+                            ? json(HttpStatusCode.BadRequest, "{\"title\":\"Bad Request\",\"status\":400,\"detail\":\"Nothing was played.\"}")
+                            : new HttpResponseMessage(RunsStatus);
 
                 case "/v1/leaderboards/3":
                     LastBoardQuery = request.RequestUri.Query;
