@@ -25,6 +25,7 @@ namespace Offbeat.Core.Audio
         private readonly (long Time, long Frame)[] window;
         private readonly double nominalNanosPerFrame;
         private readonly long readySpanFrames;
+        private readonly long jumpFrames;
         private int start, count, rejectedInARow;
 
         // Fit: time = intercept + slope * (frame - frameOrigin). Origin keeps doubles precise for long streams.
@@ -40,12 +41,14 @@ namespace Offbeat.Core.Audio
 
             window = new (long, long)[capacity];
             nominalNanosPerFrame = 1e9 / sampleRate;
-            readySpanFrames = sampleRate / 2;
+            readySpanFrames = sampleRate * 2;
+            jumpFrames = sampleRate / 10;
             slope = nominalNanosPerFrame;
         }
 
         /// <summary>
-        /// Whether the observations span enough audio (half a second) for <see cref="TimeOfFrame"/> to be accurate.
+        /// Whether the observations span enough audio (two seconds) for <see cref="TimeOfFrame"/> to be accurate: with ~0.3 ms
+        /// read jitter, a shorter span leaves the rate uncertain enough to misplace a beat a second ahead by a millisecond.
         /// Outliers are only rejected once ready, so a rough early fit can't lock out good data.
         /// </summary>
         public bool IsReady { get => field && count >= 16 && frameSpan() >= readySpanFrames; private set; }
@@ -63,9 +66,22 @@ namespace Offbeat.Core.Audio
         /// <returns>False if it was ignored (no progress since the last observation, or an outlier).</returns>
         public bool Add(long time, long frame)
         {
-            // A position that hasn't advanced (stream starting, or stalled) says nothing about the rate.
-            if (count > 0 && frame <= newest().Frame)
-                return false;
+            if (count > 0)
+            {
+                long last = newest().Frame;
+
+                // Jumped backwards by more than a tenth of a second: the stream was restarted or re-initialised.
+                if (frame < last - jumpFrames)
+                {
+                    Resets++;
+                    Reset();
+                }
+                // A position that hasn't advanced (stalled, or a read racing the previous one) says nothing about the rate.
+                else if (frame <= last)
+                {
+                    return false;
+                }
+            }
 
             if (IsReady && Math.Abs(time - TimeOfFrame(frame)) > OUTLIER_NANOS)
             {
@@ -102,6 +118,8 @@ namespace Offbeat.Core.Audio
             start = count = rejectedInARow = 0;
             IsReady = false;
             slope = nominalNanosPerFrame;
+            intercept = 0;
+            frameOrigin = 0;
         }
 
         private (long Time, long Frame) newest() => window[(start + count - 1) % window.Length];

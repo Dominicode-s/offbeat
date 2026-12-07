@@ -39,29 +39,52 @@ registration if anything takes it and logs that it happened.
 
 ## Audio: when the beat sounded
 
-`Metronome` (`src/Offbeat.Game/Audio`) is its own BASS stream at the output device's sample rate (no resampling).
-Clicks are written into the stream at exact sample frames (`ClickTrack`), so a beat's position in the audio is
-known to the sample. A sampler thread reads the stream's playback position every ~2 ms and fits a line from
-frame to `Clock` time over the last ~4 s (`AudioClockFit`). A beat's time is the fitted time of its first sample.
+`Metronome` (`src/Offbeat.Game/Audio`) is its own BASS stream at the output device's sample rate (no resampling),
+on the same BASS device osu-framework is using (matched by name; the framework doesn't free devices it switched
+away from, so "first initialised device" would be wrong after a switch). It starts with the app and runs silently,
+so its clock is settled long before any test begins. Clicks are written into the stream at exact sample frames
+(`ClickTrack`), so a beat's position in the audio is known to the sample.
 
-The slope of the fit is the device's real sample rate measured in QPC time. Audio devices drift from their
-nominal rate by tens to hundreds of ppm (30–110 ppm measured on the development machine with a resampled
-stream), which would add up to 10–30 ms over five minutes. Refitting continuously removes that drift.
+A sampler thread reads the stream's playback position every ~2 ms and fits a line from frame to `Clock` time over
+the last ~4 s (`AudioClockFit`). A beat's time is the fitted time of its first sample. Details:
 
-What the fitted time does not include is the output latency after BASS: the Windows audio engine, driver, DAC and
-headphones. It is constant for a given device and setup, and it's exactly what the offset test measures
-(a player tapping along to clicks hits "late" by the output latency). BASS's own estimate is shown on the debug
-screen for information only.
+- Reads taken before the position starts advancing (the first ~40 ms after the stream starts) are ignored: they'd
+  anchor the fit to a moment the frame wasn't actually playing.
+- The fit is only used once it spans 2 s of audio. Single reads jitter by ~0.3 ms, and a shorter span leaves the
+  rate uncertain enough to misplace a beat one second ahead by about a millisecond.
+- Reads more than 2 ms from the fit are rejected; 50 in a row (or the position jumping backwards) mean the mapping
+  itself changed, e.g. after an underrun, and the fit starts over.
+- Beat times are only available through `TryGetBeatTime`, which refuses while the fit isn't ready or the metronome
+  is stopped.
+
+The slope of the fit is the device's sample rate measured in QPC time, which corrects any drift between the audio
+device's clock and QPC. On the development machine the estimates from successive runs ranged from about −45 to
++50 ppm. That spread is mostly estimator noise over a 4 s window, so the real drift can't be pinned down this way;
+either way the effect on a beat one second ahead is around 0.05 ms, and refitting keeps it from accumulating.
+
+### What the beat time includes, and what it doesn't
+
+BASS's playback position already accounts for BASS's own buffering: it trails the data rendered into the stream by
+about 35 ms, the position being handed to Windows. So the fitted beat time is when the click leaves BASS.
+
+It does not include the latency after BASS: the Windows audio engine, driver, DAC and headphones or speakers. That is
+constant for a given device and setup, and it's exactly what the offset test measures (a player tapping along to
+clicks hits "late" by the output latency, plus their own bias). `AudioClockStats.BassLatencyMs` reports BASS's own
+latency figure for information; it overlaps with the buffering the position already accounts for, so it must never
+be added to beat times.
 
 ### Output mode
 
-osu-framework plays through BASS's default output (WASAPI shared mode on current Windows) with a 10 ms device
-buffer. Its optional "experimental WASAPI" mode lowers latency further but changes synchronisation; exclusive
-mode isn't offered. Offbeat uses the framework default:
+osu-framework plays through BASS on the user's selected device (WASAPI shared mode on current Windows) with a
+10 ms device buffer. Its optional "experimental WASAPI" mode routes the framework's own audio through a separate
+path with different latency, and exclusive mode isn't offered. Offbeat forces experimental WASAPI off and uses the
+framework default:
 
 - Absolute latency doesn't matter for accuracy: it's calibrated out by the offset test, per hardware profile.
-- What matters is stability, which is measured below and is well within budget.
-- Matching what osu! itself does makes the measured offset transferable.
+- What matters is stability, measured below.
+- It matches osu!'s default output, so an offset measured here transfers to the game.
+
+Exclusive mode and experimental WASAPI have not been measured; they aren't used.
 
 ## Measurements
 
@@ -72,10 +95,15 @@ Development machine: Windows 11, i9-12900K, onboard audio, 48 kHz device.
 | QPC resolution / read cost | 100 ns / ~15 ns |
 | Injected key press to timestamp | 0.2–0.6 ms |
 | Raw input load test | 1000 presses at ~500/s, 0 dropped, in order |
-| BASS position granularity | 1 frame (~0.02 ms) |
-| Single position read vs fitted line | sd 0.19 ms, worst 0.7 ms (BASS's own jitter) |
+| BASS position granularity | 1 frame (~0.02 ms), interpolated by BASS |
+| Single position read vs fitted line | sd ~0.3 ms, worst 0.7–1.0 ms (BASS's own read jitter) |
 | Audio clock fit vs synthetic truth, ±300 ppm drift, 5 min | worst 0.044 ms |
-| Audio clock on real device, 5 min | 130,062 position reads, 0 rejected, 0 resets; device drift 40 ppm (12 ms over 5 min if uncorrected); worst single read vs the corrected mapping 0.84 ms |
+| Audio clock on real device, 15 s | worst systematic error (200-read average vs fit) 0.30–0.40 ms; 0 rejected, 0 resets |
+| Audio clock on real device, 5 min | 129,351 reads, 0 rejected, 0 resets; worst systematic error 0.53 ms (under the 1 ms target); worst single read 0.92 ms |
+
+The systematic error on real hardware (0.3–0.5 ms) is larger than the synthetic model predicts, so BASS's position
+has some slow structured wobble rather than pure white jitter. It is well inside the 1 ms budget and far below
+human timing variance, but it's the number to watch on other hardware.
 
 Repeat these on new hardware with `dotnet test tests/Offbeat.Desktop.Tests` (the audio tests run silently at zero
-volume) and the explicit probe `BassPositionProbe`.
+volume), the explicit five-minute test, and the explicit probe `BassPositionProbe`.

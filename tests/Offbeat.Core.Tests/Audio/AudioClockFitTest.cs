@@ -62,11 +62,11 @@ namespace Offbeat.Core.Tests.Audio
         public void TestNotReadyUntilHalfASecond()
         {
             var fit = new AudioClockFit(rate);
-            feed(fit, 200); // 0.4 s
+            feed(fit, 1000); // 2.0 s minus one step
             Assert.That(fit.IsReady, Is.False);
             Assert.That(fit.MeasuredSampleRate, Is.EqualTo(rate), "too short to measure the rate: nominal");
 
-            feed(fit, 60, t0: 400_000_000, f0: 200 * 96);
+            feed(fit, 10, t0: 2_000_000_000, f0: 1000 * 96);
             Assert.That(fit.IsReady, Is.True);
         }
 
@@ -83,12 +83,12 @@ namespace Offbeat.Core.Tests.Audio
         public void TestRejectsOutliers()
         {
             var fit = new AudioClockFit(rate);
-            feed(fit, 300);
+            feed(fit, 1100);
 
             Assert.That(fit.IsReady, Is.True);
-            Assert.That(fit.Add(300 * 2_000_000L + 10_000_000, 300 * 96), Is.False, "10 ms off");
+            Assert.That(fit.Add(1100 * 2_000_000L + 10_000_000, 1100 * 96), Is.False, "10 ms off");
             Assert.That(fit.Rejected, Is.EqualTo(1));
-            Assert.That(fit.TimeOfFrame(300 * 96), Is.EqualTo(600_000_000).Within(1000));
+            Assert.That(fit.TimeOfFrame(1100 * 96), Is.EqualTo(2_200_000_000).Within(1000));
         }
 
         [Test]
@@ -96,12 +96,43 @@ namespace Offbeat.Core.Tests.Audio
         {
             // An underrun: playback resumes 20 ms later than the old mapping predicts, for good.
             var fit = new AudioClockFit(rate);
-            feed(fit, 300);
-            feed(fit, 300, t0: 300 * 2_000_000L + 20_000_000, f0: 300 * 96);
+            feed(fit, 1100);
+            feed(fit, 300, t0: 1100 * 2_000_000L + 20_000_000, f0: 1100 * 96);
 
             Assert.That(fit.Resets, Is.EqualTo(1));
             Assert.That(fit.Rejected, Is.EqualTo(AudioClockFit.RESET_AFTER_REJECTIONS));
-            Assert.That(fit.TimeOfFrame(599 * 96), Is.EqualTo(599 * 2_000_000L + 20_000_000).Within(1000), "follows the new mapping");
+            Assert.That(fit.TimeOfFrame(1399 * 96), Is.EqualTo(1399 * 2_000_000L + 20_000_000).Within(1000), "follows the new mapping");
+        }
+
+        [Test]
+        public void TestBackwardsJumpStartsOver()
+        {
+            // The stream was re-initialised: positions start again from zero.
+            var fit = new AudioClockFit(rate);
+            feed(fit, 1100);
+            feed(fit, 1100, t0: 5_000_000_000, f0: 0);
+
+            Assert.That(fit.Resets, Is.EqualTo(1));
+            Assert.That(fit.IsReady, Is.True);
+            Assert.That(fit.TimeOfFrame(1099 * 96), Is.EqualTo(5_000_000_000 + 1099 * 2_000_000L).Within(1000), "follows the new mapping");
+        }
+
+        [Test]
+        public void TestSmallBackwardsStepIsIgnored()
+        {
+            var fit = new AudioClockFit(rate);
+            feed(fit, 1100);
+            Assert.That(fit.Add(2_200_000_000, 1099 * 96 - 10), Is.False);
+            Assert.That(fit.Resets, Is.Zero);
+        }
+
+        [Test]
+        public void TestResetClearsMapping()
+        {
+            var fit = new AudioClockFit(rate);
+            feed(fit, 1100, t0: 9_000_000_000);
+            fit.Reset();
+            Assert.That(fit.TimeOfFrame(0), Is.Zero, "no stale intercept survives a reset");
         }
 
         [Test]
@@ -130,7 +161,7 @@ namespace Offbeat.Core.Tests.Audio
         public void TestResetForgets()
         {
             var fit = new AudioClockFit(rate);
-            feed(fit, 300);
+            feed(fit, 1100);
 
             fit.Reset();
             Assert.That(fit.IsReady, Is.False);

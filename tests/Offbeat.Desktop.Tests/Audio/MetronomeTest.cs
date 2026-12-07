@@ -23,8 +23,10 @@ namespace Offbeat.Desktop.Tests.Audio
             Bass.PlaybackBufferLength = 100;
             Bass.DeviceNonStop = true;
             Bass.Configure(Configuration.TruePlayPosition, 0);
+            Bass.Configure(Configuration.IncludeDefaultDevice, true);
 
-            if (!Bass.Init(-1))
+            // Device 1 is BASS's "Default" device (it follows the system default), as osu-framework uses it.
+            if (!Bass.GetDeviceInfo(1, out var info) || info.Name != "Default" || !Bass.Init(1))
                 Assert.Ignore($"No audio device here ({Bass.LastError}).");
         }
 
@@ -41,41 +43,71 @@ namespace Offbeat.Desktop.Tests.Audio
         [Test]
         public void TestBeatTimesFollowTempo()
         {
-            using var metronome = Metronome.Create();
+            using var metronome = Metronome.Create(string.Empty);
             metronome.Volume = 0;
             metronome.Start(150, TimeSpan.FromMilliseconds(200));
             waitUntilReady(metronome);
 
-            double interval = metronome.TimeOfBeat(101) - metronome.TimeOfBeat(1);
-            Assert.That(interval / 100, Is.EqualTo(400_000_000).Within(400_000_000 * 0.001), "150 BPM is 400 ms per beat, give or take device drift");
+            Assert.That(metronome.TryGetBeatTime(1, out long first), Is.True);
+            Assert.That(metronome.TryGetBeatTime(101, out long last), Is.True);
+            Assert.That((last - first) / 100.0, Is.EqualTo(400_000_000).Within(400_000_000 * 0.001), "150 BPM is 400 ms per beat, give or take device drift");
         }
 
         [Test]
         public void TestLeadInIsInTheFuture()
         {
-            using var metronome = Metronome.Create();
+            using var metronome = Metronome.Create(string.Empty);
             metronome.Volume = 0;
             waitUntilReady(metronome);
 
             metronome.Start(120, TimeSpan.FromMilliseconds(300));
-            long beat0 = metronome.TimeOfBeat(0);
-            long now = Clock.Now;
+            Assert.That(metronome.TryGetBeatTime(0, out long beat0), Is.True);
 
-            Assert.That(beat0 - now, Is.InRange(200_000_000, 500_000_000), "beat 0 sounds roughly a lead-in from now");
+            Assert.That(beat0 - Clock.Now, Is.InRange(200_000_000, 500_000_000), "beat 0 sounds roughly a lead-in from now");
+        }
+
+        [Test]
+        public void TestNoBeatTimesWhenStoppedOrNotReady()
+        {
+            using var metronome = Metronome.Create(string.Empty);
+            metronome.Volume = 0;
+            metronome.Start(120, TimeSpan.FromMilliseconds(100));
+            Assert.That(metronome.TryGetBeatTime(0, out _), Is.False, "clock not ready straight after creation");
+
+            waitUntilReady(metronome);
+            Assert.That(metronome.TryGetBeatTime(0, out _), Is.True);
+
+            metronome.Stop();
+            Assert.That(metronome.TryGetBeatTime(1, out _), Is.False, "stopped");
+        }
+
+        [Test]
+        public void TestRejectsUnknownDevice()
+        {
+            Assert.Throws<InvalidOperationException>(() => Metronome.Create("No such device"));
+        }
+
+        [TestCase(double.NaN)]
+        [TestCase(0)]
+        [TestCase(5000)]
+        public void TestRejectsBadTempo(double bpm)
+        {
+            using var metronome = Metronome.Create(string.Empty);
+            Assert.Throws<ArgumentOutOfRangeException>(() => metronome.Start(bpm, TimeSpan.Zero));
         }
 
         private static void run(TimeSpan duration)
         {
-            using var metronome = Metronome.Create();
+            using var metronome = Metronome.Create(string.Empty);
             metronome.Volume = 0;
             metronome.Start(120, TimeSpan.FromMilliseconds(200));
 
             Thread.Sleep(duration);
             var stats = metronome.Stats;
-            TestContext.Out.WriteLine($"{duration}: {stats}; drift {(stats.MeasuredSampleRate / stats.SampleRate - 1) * 1e6:0.0} ppm");
+            TestContext.Out.WriteLine($"{duration}: {stats}");
 
             Assert.That(stats.Lost, Is.False);
-            Assert.That(stats.WorstErrorNanos, Is.LessThan(1_000_000), "the mapping never predicted a position more than 1 ms off");
+            Assert.That(stats.WorstBiasNanos, Is.LessThan(1_000_000), "the mapping's systematic error (drift) stayed under 1 ms");
             Assert.That(stats.Rejected, Is.LessThan(stats.Observations / 100), "under 1% outliers");
             Assert.That(stats.MeasuredSampleRate / stats.SampleRate, Is.EqualTo(1).Within(0.001), "device clock within 0.1% of nominal");
         }
@@ -87,7 +119,6 @@ namespace Offbeat.Desktop.Tests.Audio
                 Thread.Sleep(10);
 
             Assert.That(metronome.IsReady, Is.True);
-            Thread.Sleep(1000); // let the fit span some frames so the rate is measured
         }
     }
 }
