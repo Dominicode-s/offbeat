@@ -105,6 +105,9 @@ namespace Offbeat.Game.Tests.Visual
             AddStep("delete", () => editor.DeleteLoadedPreset());
             AddAssert("gone", () => presets.All().Count == 0 && !text().Contains("| Mine |"));
             AddAssert("nothing to delete", () => editor.LoadedPreset == null);
+            AddAssert("saved again", () => editor.SavePreset("Mine") == null);
+            AddStep("load something else", () => editor.Load(new BurstDrill()));
+            AddAssert("no longer deletable", () => editor.LoadedPreset == null);
             AddAssert("built-in presets can't be", () =>
             {
                 click("200 × 256");

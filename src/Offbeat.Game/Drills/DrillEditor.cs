@@ -143,6 +143,7 @@ namespace Offbeat.Game.Drills
         public void Load(DrillSpec spec)
         {
             ArgumentNullException.ThrowIfNull(spec);
+            showLoaded(null); // whatever's loaded now isn't a saved preset
             setSpec(spec, rebuild: true);
         }
 
