@@ -27,6 +27,13 @@ namespace Offbeat.Game.Tests.Online
 
         public string AuthorizeUrl { get; set; } = "https://osu.ppy.sh/oauth/authorize?x";
 
+        /// <summary>The ranked stream the fake server lists (drill 3, OD 8).</summary>
+        public static readonly Offbeat.Core.Drills.StreamDrill RANKED = new Offbeat.Core.Drills.StreamDrill { Seed = 0, Bpm = 120, Notes = 32 };
+
+        public HttpStatusCode RunsStatus { get; set; } = HttpStatusCode.Created;
+        public string RunStatus { get; set; } = "ok";
+        public int Submitted { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (Down)
@@ -46,6 +53,15 @@ namespace Offbeat.Game.Tests.Online
                     return JsonDocument.Parse(body).RootElement.GetProperty("code").GetString() == CODE
                         ? json(HttpStatusCode.OK, $$"""{"sessionToken":"session-token","player":{{ME}}}""")
                         : new HttpResponseMessage(HttpStatusCode.BadRequest);
+
+                case "/v1/drills/ranked":
+                    return json(HttpStatusCode.OK, "[{\"id\":3,\"title\":\"Stream\",\"spec\":" + Offbeat.Core.Drills.DrillJson.Serialize(RANKED) + ",\"overallDifficulty\":8}]");
+
+                case "/v1/runs":
+                    Submitted++;
+                    return RunsStatus == HttpStatusCode.Created
+                        ? json(HttpStatusCode.Created, "{\"runId\":" + Submitted + ",\"status\":\"" + RunStatus + "\",\"flags\":[],\"accuracy\":1,\"unstableRate\":50,\"tapsPerSecond\":0,\"topBpm\":0}")
+                        : new HttpResponseMessage(RunsStatus);
 
                 case "/v1/me":
                     return MeStatus == HttpStatusCode.OK ? json(HttpStatusCode.OK, ME) : new HttpResponseMessage(MeStatus);

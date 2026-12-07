@@ -35,7 +35,7 @@ namespace Offbeat.Game.Store
         }
 
         /// <summary>Whether runs can be stored (false on an old, unmigrated stand-in database).</summary>
-        public bool IsAvailable => database.Version >= 4;
+        public bool IsAvailable => database.Version >= 5;
 
         /// <summary>Whether what's stored only lasts this session.</summary>
         public bool IsTemporary => database.IsTemporary;
@@ -178,6 +178,60 @@ namespace Offbeat.Game.Store
                 return drills;
             });
         }
+
+        /// <summary>Marks a run as a ranked drill's, to be sent to <paramref name="server"/>.</summary>
+        public void MarkRanked(long id, long rankedDrillId, string server) => database.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "UPDATE drill_runs SET ranked_drill_id = $drill, ranked_server = $server, submission = 'pending' WHERE id = $id";
+            command.Parameters.AddWithValue("$drill", rankedDrillId);
+            command.Parameters.AddWithValue("$server", server);
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery();
+        });
+
+        /// <summary>Records how sending a run went: "pending", "ok", "flagged", "duplicate", or "error: …".</summary>
+        public void SetSubmission(long id, string state) => database.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "UPDATE drill_runs SET submission = $state WHERE id = $id";
+            command.Parameters.AddWithValue("$state", state);
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery();
+        });
+
+        /// <summary>A run's submission state, or null if it isn't a ranked drill's.</summary>
+        public string? Submission(long id) => database.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "SELECT submission FROM drill_runs WHERE id = $id";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteScalar() as string;
+        });
+
+        /// <summary>Runs of ranked drills still to be sent to <paramref name="server"/>, oldest first: (run, ranked drill).</summary>
+        public IReadOnlyList<(long Id, long RankedDrillId)> PendingSubmissions(string server) => !IsAvailable ? Array.Empty<(long, long)>() : database.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "SELECT id, ranked_drill_id FROM drill_runs WHERE submission = 'pending' AND ranked_server = $server ORDER BY created_at, id";
+            command.Parameters.AddWithValue("$server", server);
+            using var r = command.ExecuteReader();
+
+            var pending = new List<(long, long)>();
+            while (r.Read())
+                pending.Add((r.GetInt64(0), r.GetInt64(1)));
+            return pending;
+        });
+
+        /// <summary>A run's raw record, as submitted: its OD, whether it was finished, and its tap log.</summary>
+        public (double OverallDifficulty, bool Completed, byte[] Log)? Raw(long id) => database.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "SELECT od, completed, log FROM drill_runs WHERE id = $id";
+            command.Parameters.AddWithValue("$id", id);
+            using var r = command.ExecuteReader();
+            return r.Read() ? (r.GetDouble(0), r.GetInt32(1) != 0, (byte[])r.GetValue(2)) : ((double, bool, byte[])?)null;
+        });
 
         /// <summary>Loads a run in full, re-scored from its log (so its judgements are exactly the judge's).</summary>
         /// <returns>Null if there's no such run.</returns>
