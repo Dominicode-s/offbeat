@@ -13,7 +13,10 @@ namespace Offbeat.Core.Scoring
     /// <param name="StandardDeviationNanos">Spread (population standard deviation).</param>
     public readonly record struct HitErrorStats(int Count, double MeanNanos, double MedianNanos, double StandardDeviationNanos)
     {
-        /// <summary>osu!'s Unstable Rate: the standard deviation in milliseconds, times ten.</summary>
+        /// <summary>
+        /// osu!'s Unstable Rate: the population standard deviation of hit errors in milliseconds, times ten (as osu!(lazer)'s
+        /// HitEventExtensions.CalculateUnstableRate computes it).
+        /// </summary>
         public double UnstableRate => StandardDeviationNanos / 1e6 * 10;
 
         public static HitErrorStats From(IReadOnlyCollection<long> errorsNanos)
