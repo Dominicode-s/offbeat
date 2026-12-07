@@ -11,7 +11,15 @@ namespace Offbeat.Core.Audio
     {
         private readonly float[] click;
         private readonly float[] accentClick;
+        private readonly float[] hit;
         private readonly int channels;
+
+        /// <summary>Start frames of hit sounds still playing (or about to). Few at a time: oldest dropped when full.</summary>
+        private readonly long[] hits = new long[MAX_HITS];
+        private int hitCount;
+
+        /// <summary>The most hit sounds sounding at once.</summary>
+        public const int MAX_HITS = 16;
 
         /// <param name="sampleRate">Stream sample rate.</param>
         /// <param name="channels">Interleaved channels to write (the click is the same on all).</param>
@@ -23,6 +31,22 @@ namespace Offbeat.Core.Audio
             this.channels = channels;
             click = ClickSound.Create(sampleRate, frequency: 1500, gain: 0.5f);
             accentClick = ClickSound.Create(sampleRate, frequency: 2200, gain: 0.7f);
+            hit = ClickSound.Create(sampleRate, frequency: 900, gain: 0.45f, lengthSeconds: 0.04, decaySeconds: 0.008);
+        }
+
+        /// <summary>Loudness of the beat clicks, 0 to 1 (hit sounds aren't affected).</summary>
+        public float BeatGain { get; set; } = 1;
+
+        /// <summary>Plays the hit sound from <paramref name="frame"/> (the next frame to be rendered, for "now").</summary>
+        public void PlayHit(long frame)
+        {
+            if (hitCount == MAX_HITS)
+            {
+                Array.Copy(hits, 1, hits, 0, MAX_HITS - 1);
+                hitCount--;
+            }
+
+            hits[hitCount++] = frame;
         }
 
         /// <summary>Frame of beat 0. Beats before it are silent.</summary>
@@ -48,11 +72,13 @@ namespace Offbeat.Core.Audio
         {
             buffer.Clear();
 
-            if (FirstBeatFrame == long.MaxValue || FramesPerBeat <= 0)
-                return;
-
             int frames = buffer.Length / channels;
             long endFrame = startFrame + frames;
+
+            renderHits(buffer, startFrame, endFrame);
+
+            if (FirstBeatFrame == long.MaxValue || FramesPerBeat <= 0 || BeatGain <= 0)
+                return;
 
             // First beat whose click could still be sounding at startFrame.
             long beat = Math.Max(0, (long)Math.Floor((startFrame - ClickLength - FirstBeatFrame) / FramesPerBeat));
@@ -67,13 +93,39 @@ namespace Offbeat.Core.Audio
                 long from = Math.Max(beatFrame, startFrame);
                 long to = Math.Min(beatFrame + sound.Length, endFrame);
 
-                for (long f = from; f < to; f++)
-                {
-                    float s = sound[f - beatFrame];
-                    int offset = (int)(f - startFrame) * channels;
-                    for (int c = 0; c < channels; c++)
-                        buffer[offset + c] += s;
-                }
+                mix(buffer, sound, beatFrame, from, to, startFrame, BeatGain);
+            }
+        }
+
+        private void renderHits(Span<float> buffer, long startFrame, long endFrame)
+        {
+            int kept = 0;
+
+            for (int i = 0; i < hitCount; i++)
+            {
+                long start = hits[i];
+                long from = Math.Max(start, startFrame);
+                long to = Math.Min(start + hit.Length, endFrame);
+
+                if (from < to)
+                    mix(buffer, hit, start, from, to, startFrame, 1);
+
+                // Keep it while it has more to play.
+                if (start + hit.Length > endFrame)
+                    hits[kept++] = start;
+            }
+
+            hitCount = kept;
+        }
+
+        private void mix(Span<float> buffer, float[] sound, long soundStart, long from, long to, long startFrame, float gain)
+        {
+            for (long f = from; f < to; f++)
+            {
+                float s = sound[f - soundStart] * gain;
+                int offset = (int)(f - startFrame) * channels;
+                for (int c = 0; c < channels; c++)
+                    buffer[offset + c] += s;
             }
         }
     }

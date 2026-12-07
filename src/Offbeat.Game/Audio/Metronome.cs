@@ -183,6 +183,28 @@ namespace Offbeat.Game.Audio
             }
         }
 
+        /// <summary>Loudness of the beat clicks, 0 to 1, leaving hit sounds as they are.</summary>
+        public float BeatVolume
+        {
+            get
+            {
+                lock (track)
+                    return track.BeatGain;
+            }
+            set
+            {
+                lock (track)
+                    track.BeatGain = Math.Clamp(value, 0, 1);
+            }
+        }
+
+        /// <summary>Plays the hit sound as soon as possible: from the next audio rendered.</summary>
+        public void PlayHit()
+        {
+            lock (track)
+                track.PlayHit(framesRendered);
+        }
+
         public void Stop()
         {
             lock (track)

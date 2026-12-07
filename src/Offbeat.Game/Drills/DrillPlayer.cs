@@ -1,0 +1,376 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Offbeat.Core.Drills;
+using Offbeat.Core.Input;
+using Offbeat.Game.Audio;
+using Offbeat.Game.Graphics;
+using Offbeat.Game.Input;
+using osu.Framework.Allocation;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Sprites;
+using TimingClock = Offbeat.Core.Timing.Clock;
+
+namespace Offbeat.Game.Drills
+{
+    /// <summary>How a drill is played.</summary>
+    /// <param name="OverallDifficulty">osu! OD for the hit windows.</param>
+    /// <param name="Metronome">Clicks on every beat (the count-in always clicks).</param>
+    /// <param name="HitSounds">A sound on every tap.</param>
+    /// <param name="Keys">The tapping keys.</param>
+    public sealed record DrillSettings(double OverallDifficulty, bool Metronome, bool HitSounds, DrillKeys Keys)
+    {
+        public static readonly DrillSettings DEFAULT = new DrillSettings(8, true, true, DrillKeys.DEFAULT);
+    }
+
+    /// <summary>
+    /// Plays a drill: notes timed from the metronome's audio clock, taps judged on their precise input timestamps (never
+    /// frame time), live combo, accuracy, unstable rate and tap rate.
+    /// </summary>
+    /// <remarks>
+    /// The chart starts on the metronome's beat <see cref="COUNT_IN_BEATS"/>, after a count-in. Its origin is re-read from
+    /// the audio clock every time it's used, so a long drill follows the sound card rather than drifting from it.
+    /// </remarks>
+    public partial class DrillPlayer : CompositeDrawable
+    {
+        public const int COUNT_IN_BEATS = 4;
+        private const ushort vk_escape = 0x1B;
+        private static readonly TimeSpan lead_in = TimeSpan.FromMilliseconds(500);
+        private static readonly double finish_grace_ms = 300;
+        private static readonly double ladder_pause_ms = 2000;
+
+        [Resolved]
+        private TimedInputPump timedInput { get; set; } = null!;
+
+        [Resolved]
+        private MetronomeHost metronomeHost { get; set; } = null!;
+
+        private readonly List<DrillSetRun> sets = new List<DrillSetRun>();
+        private readonly HitWindows windows;
+
+        private Metronome? metronome;
+        private DrillClock? clock;
+        private DrillChart? chart;
+        private DrillJudge? judge;
+        private int set;
+        private long lastTapTime = long.MinValue;
+        private bool playing;
+
+        // Speed tests: timed from the first tap, no metronome.
+        private long? speedOrigin;
+
+        private DrillLane lane = null!;
+        private HitErrorBar errorBar = null!;
+        private Stat combo = null!, accuracy = null!, unstableRate = null!, tapRate = null!;
+        private SpriteText status = null!;
+
+        public DrillPlayer(DrillSpec spec, DrillSettings settings)
+        {
+            Spec = spec ?? throw new ArgumentNullException(nameof(spec));
+            Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            spec.Validate();
+            windows = new HitWindows(settings.OverallDifficulty);
+        }
+
+        public DrillSpec Spec { get; }
+
+        public DrillSettings Settings { get; }
+
+        /// <summary>The chart being played, and its judge.</summary>
+        public DrillJudge? Judge => judge;
+
+        public bool IsSpeedTest => Spec is SpeedTestDrill;
+
+        /// <summary>The finished run, once it's over.</summary>
+        public DrillRun? Run { get; private set; }
+
+        /// <summary>Raised once, when the drill ends (finished or stopped).</summary>
+        public event Action<DrillRun>? Finished;
+
+        [BackgroundDependencyLoader]
+        private void load()
+        {
+            RelativeSizeAxes = Axes.X;
+            AutoSizeAxes = Axes.Y;
+
+            InternalChild = new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Vertical,
+                Spacing = new osuTK.Vector2(0, 32),
+                Children = new Drawable[]
+                {
+                    new FillFlowContainer
+                    {
+                        AutoSizeAxes = Axes.Both,
+                        Direction = FillDirection.Horizontal,
+                        Spacing = new osuTK.Vector2(64, 0),
+                        Children = new Drawable[]
+                        {
+                            combo = new Stat(IsSpeedTest ? "Taps" : "Combo", OffbeatFont.TITLE),
+                            accuracy = new Stat(IsSpeedTest ? "Time" : "Accuracy", OffbeatFont.TITLE),
+                            unstableRate = new Stat(IsSpeedTest ? "BPM (1/4)" : "Unstable rate", OffbeatFont.TITLE),
+                            tapRate = new Stat("Taps per second", OffbeatFont.TITLE),
+                        },
+                    },
+                    lane = new DrillLane { Alpha = IsSpeedTest ? 0 : 1 },
+                    errorBar = new HitErrorBar(windows) { Anchor = Anchor.TopCentre, Origin = Anchor.TopCentre, Alpha = IsSpeedTest ? 0 : 1 },
+                    status = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
+                },
+            };
+        }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            timedInput.EventReceived += onInput;
+            metronomeHost.MetronomeChanged += onMetronomeChanged;
+        }
+
+        /// <summary>Starts the drill.</summary>
+        /// <returns>Why it can't start, or null if it has.</returns>
+        public string? Start()
+        {
+            if (playing || Run != null)
+                return "Already started.";
+
+            if (!timedInput.IsPrecise)
+                return "Precise input isn't available, so taps can't be judged. Restart Offbeat and try again.";
+
+            if (IsSpeedTest)
+            {
+                playing = true;
+                judge = new DrillJudge(chart = Spec.Generate(), windows);
+                status.Text = "Start tapping when you're ready. Escape stops.";
+                return null;
+            }
+
+            metronome = metronomeHost.Metronome;
+            if (metronome?.IsReady != true)
+                return "The audio clock isn't ready yet. Try again in a moment.";
+
+            playing = true;
+            startSet(0);
+            return null;
+        }
+
+        /// <summary>Stops early. The run so far is kept.</summary>
+        public void Stop() => finish(completed: false);
+
+        private void startSet(int index)
+        {
+            set = index;
+            chart = Spec is BpmLadderDrill ladder ? ladder.GenerateSet(index) : Spec.Generate();
+            judge = new DrillJudge(chart, windows);
+            clock = new DrillClock(metronome!);
+            lastTapTime = long.MinValue;
+            lane.Reset();
+            errorBar.Clear();
+
+            metronome!.BeatVolume = 1; // the count-in always clicks
+            metronome.Start(DrillRun.MetronomeBpm(Spec, index), lead_in, accentEvery: 4);
+
+            status.Text = Spec is BpmLadderDrill l
+                ? $"Set {(index + 1).ToString(CultureInfo.InvariantCulture)} · {l.SetBpm(index).ToString("0.#", CultureInfo.InvariantCulture)} BPM · Escape stops"
+                : "Escape stops";
+        }
+
+        /// <summary>The chart time now, or null before the clock's ready.</summary>
+        private bool tryGetOrigin(out long origin)
+        {
+            if (IsSpeedTest)
+            {
+                origin = speedOrigin ?? 0;
+                return speedOrigin != null;
+            }
+
+            origin = 0;
+            if (clock == null || !clock.TryGetChartTime(0, out long minusOrigin))
+                return false;
+
+            origin = -minusOrigin;
+            return true;
+        }
+
+        private void onInput(TimedInputEvent e)
+        {
+            if (!playing || judge == null)
+                return;
+
+            if (e.Kind == InputKind.KeyDown && e.Code == vk_escape)
+            {
+                Stop();
+                return;
+            }
+
+            if (Settings.Keys.Map(e) is not TapKey key)
+                return;
+
+            long time;
+
+            if (IsSpeedTest)
+            {
+                speedOrigin ??= e.Time;
+                time = Math.Max(e.Time - speedOrigin.Value, lastTapTime);
+                lastTapTime = time;
+            }
+            else if (clock == null || !clock.TryGetTapTime(e.Time, out time))
+            {
+                return;
+            }
+
+            if (IsSpeedTest)
+            {
+                if (chart!.TimeLimitNanos is long limit && time > limit)
+                    return;
+
+                judge.Tap(new DrillTap(time, key));
+                if (Settings.HitSounds)
+                    metronomeHost.Metronome?.PlayHit();
+                if (chart.TapTarget is int target && judge.Taps.Count >= target)
+                    finish(completed: true);
+                return;
+            }
+
+            var judgement = judge.Tap(new DrillTap(time, key));
+
+            if (Settings.HitSounds)
+                metronome?.PlayHit();
+
+            if (judgement is { Result: not HitResult.Miss, OffsetNanos: long offset })
+            {
+                errorBar.Add(offset);
+                errorBar.SetMean(judge.Stats.MeanErrorMs);
+            }
+        }
+
+        protected override void Update()
+        {
+            base.Update();
+
+            if (!playing || judge == null || chart == null || !tryGetOrigin(out long origin))
+                return;
+
+            long now = TimingClock.Now - origin;
+
+            if (IsSpeedTest)
+            {
+                updateSpeedTest(now);
+                return;
+            }
+
+            // After the count-in, the metronome carries on only if wanted and only if it's in time with the notes.
+            double beatNanos = 60e9 / DrillRun.MetronomeBpm(Spec, set);
+            if ((!Settings.Metronome || DrillRun.Ramps(Spec) || now > chart.DurationNanos) && now > -beatNanos / 2)
+                metronome!.BeatVolume = 0;
+
+            lane.Show(chart, judge, now);
+            showStats(judge.Snapshot(now), now);
+
+            if (judge.IsComplete || now > chart.DurationNanos + windows.MehNanos + finish_grace_ms * 1e6)
+                finishSet();
+        }
+
+        private void updateSpeedTest(long now)
+        {
+            int taps = judge!.Taps.Count;
+            double seconds = chart!.TimeLimitNanos is long limit ? Math.Min(now, limit) / 1e9 : now / 1e9;
+            double rate = recentRate(now);
+
+            combo.Value = taps.ToString(CultureInfo.InvariantCulture);
+            accuracy.Value = seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s";
+            unstableRate.Value = (seconds > 0 ? taps / seconds * 15 : 0).ToString("0", CultureInfo.InvariantCulture);
+            tapRate.Value = rate.ToString("0.0", CultureInfo.InvariantCulture);
+
+            if (chart.TimeLimitNanos is long l && now >= l)
+                finish(completed: true);
+        }
+
+        private void showStats(DrillStats stats, long now)
+        {
+            combo.Value = stats.Combo.ToString(CultureInfo.InvariantCulture) + "×";
+            accuracy.Value = (stats.Accuracy * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%";
+            unstableRate.Value = stats.Great + stats.Ok + stats.Meh >= 2 ? stats.UnstableRate.ToString("0", CultureInfo.InvariantCulture) : "–";
+            tapRate.Value = recentRate(now).ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Taps in the last second.</summary>
+        private double recentRate(long now)
+        {
+            var taps = judge!.Taps;
+            int count = 0;
+            for (int i = taps.Count - 1; i >= 0 && taps[i].TimeNanos > now - 1_000_000_000L; i--)
+                count++;
+            return count;
+        }
+
+        private void finishSet()
+        {
+            judge!.Finish();
+            sets.Add(new DrillSetRun(set, chart!, judge));
+            metronome?.Stop();
+
+            if (Spec is BpmLadderDrill ladder && DrillRun.LadderContinues(ladder, set, judge.Stats))
+            {
+                int next = set + 1;
+                playing = false;
+                status.Text = $"Next: {ladder.SetBpm(next).ToString("0.#", CultureInfo.InvariantCulture)} BPM";
+                Scheduler.AddDelayed(() =>
+                {
+                    if (Run != null)
+                        return;
+                    playing = true;
+                    startSet(next);
+                }, ladder_pause_ms);
+                return;
+            }
+
+            finish(completed: true);
+        }
+
+        private void finish(bool completed)
+        {
+            if (Run != null)
+                return;
+
+            if (!IsSpeedTest && playing && judge != null && chart != null && (sets.Count == 0 || sets[^1].Judge != judge))
+            {
+                // Stopped mid-chart: keep what was played.
+                judge.Finish();
+                sets.Add(new DrillSetRun(set, chart, judge));
+            }
+            else if (IsSpeedTest && judge != null)
+            {
+                sets.Add(new DrillSetRun(0, chart!, judge));
+            }
+
+            playing = false;
+            metronome?.Stop();
+            Run = new DrillRun(Spec, Settings.OverallDifficulty, sets.ToArray(), completed);
+            Finished?.Invoke(Run);
+        }
+
+        private void onMetronomeChanged(Metronome? replacement)
+        {
+            if (!IsSpeedTest && (playing || sets.Count > 0) && Run == null)
+            {
+                status.Text = "The audio device changed, so the drill was stopped.";
+                Stop();
+            }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            if (playing)
+                metronome?.Stop();
+
+            // Null if it never loaded.
+            timedInput?.EventReceived -= onInput;
+            metronomeHost?.MetronomeChanged -= onMetronomeChanged;
+
+            base.Dispose(isDisposing);
+        }
+    }
+}
