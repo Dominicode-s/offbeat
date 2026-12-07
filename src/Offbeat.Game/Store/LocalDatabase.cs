@@ -164,8 +164,14 @@ namespace Offbeat.Game.Store
             }
         }
 
+        /// <summary>
+        /// Whether the schema is in place. False only for the last-resort stand-in after a broken migration; then
+        /// settings read as unset and writes are ignored rather than throwing.
+        /// </summary>
+        public bool IsUsable => Version > 0;
+
         /// <summary>Reads a setting, or null if it isn't set.</summary>
-        public string? GetSetting(string key) => Use(c =>
+        public string? GetSetting(string key) => !IsUsable ? null : Use(c =>
         {
             using var command = c.CreateCommand();
             command.CommandText = "SELECT value FROM settings WHERE key = $key";
@@ -173,7 +179,13 @@ namespace Offbeat.Game.Store
             return command.ExecuteScalar() as string;
         });
 
-        public void SetSetting(string key, string value) => Use(c =>
+        public void SetSetting(string key, string value)
+        {
+            if (IsUsable)
+                setSetting(key, value);
+        }
+
+        private void setSetting(string key, string value) => Use(c =>
         {
             using var command = c.CreateCommand();
             command.CommandText = "INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value";

@@ -256,6 +256,15 @@ namespace Offbeat.Game.Tests.Store
         }
 
         [Test]
+        public void TestUnmigratedStandInIgnoresSettings()
+        {
+            using var db = LocalDatabase.Open(":memory:", Array.Empty<string>(), isTemporary: true);
+            Assert.That(db.IsUsable, Is.False);
+            Assert.DoesNotThrow(() => db.SetSetting("k", "v"));
+            Assert.That(db.GetSetting("k"), Is.Null);
+        }
+
+        [Test]
         public void TestNormalOpenForAppHasNoProblem()
         {
             using var db = LocalDatabase.OpenForApp(path);
