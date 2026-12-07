@@ -128,6 +128,41 @@ namespace Offbeat.Game.Tests.Visual
             });
         }
 
+        [TestCase(20, "{a}", true)] // reliable, on the same output: used
+        [TestCase(200, "{a}", false)] // nearly half a beat at 120 BPM: not reliable
+        [TestCase(20, "{b}", false)] // measured on another output
+        public void TestOffsetIsOnlyUsedWhenItApplies(double meanMs, string outputId, bool used)
+        {
+            DrillsScreen screen = null!;
+            TempDatabase temp = null!;
+
+            AddStep("show drills after an offset test", () =>
+            {
+                temp = new TempDatabase();
+                var profiles = new ProfileStore(temp.Database);
+                profiles.Save(profiles.Current(), TempDatabase.Finished(Core.Scoring.OffsetTestMode.Audio, meanMs), new AudioDeviceIdentity("{a}", "Headphones"));
+                var monitor = new AudioOutputMonitor(poll: false);
+                monitor.Current.Value = new AudioDeviceIdentity(outputId, outputId == "{a}" ? "Headphones" : "Speakers");
+
+                Child = new TestDependencies(
+                    (typeof(TimedInputPump), new TimedInputPump(NullTimedInputSource.INSTANCE)),
+                    (typeof(MetronomeHost), new MetronomeHost()),
+                    (typeof(ProfileStore), profiles),
+                    (typeof(AudioOutputMonitor), monitor))
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Children = new Drawable[] { monitor, new ScreenStack(screen = new DrillsScreen()) { RelativeSizeAxes = Axes.Both } },
+                };
+            });
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddAssert(used ? "used" : "not used", () => used ? System.Math.Abs(screen.OffsetNanos / 1e6 - meanMs) < 1.5 : screen.OffsetNanos == 0);
+            AddStep("clean up", () =>
+            {
+                Child = new osu.Framework.Graphics.Containers.Container();
+                temp.Dispose();
+            });
+        }
+
         private static string text(Drawable root) =>
             "| " + string.Join(" | ", root.ChildrenOfType<SpriteText>().Where(t => t.Alpha > 0).Select(t => t.Text.ToString())) + " |";
     }

@@ -80,7 +80,36 @@ namespace Offbeat.Game.Tests.Visual
             AddStep("speed", () => click("Speed"));
             AddStep("by taps", () => click("A number of taps"));
             AddAssert("counted", () => editor.Spec is SpeedTestDrill { Taps: 100, Seconds: null });
-            AddUntilStep("length shows taps", () => text().Contains("100 s or taps"));
+            AddUntilStep("one stepper, for taps", () => editor.ChildrenOfType<NumberStepper>().Single().Current == 100);
+            AddStep("by time", () => click("A time"));
+            AddAssert("timed", () => editor.Spec is SpeedTestDrill { Seconds: 10, Taps: null });
+            AddUntilStep("one stepper, for seconds", () => editor.ChildrenOfType<NumberStepper>().Count() == 1 && stepper(0).Current == 10);
+        }
+
+        [Test]
+        public void TestSteppersFollowEachOther()
+        {
+            AddStep("bursts of 5 varying by 3", () => editor.Load(new BurstDrill { BurstSize = 5, SizeVariation = 3 }));
+            AddStep("smaller bursts", () => stepper(1).Current = 4);
+            AddAssert("variation limited", () => editor.Spec is BurstDrill { BurstSize: 4, SizeVariation: 2 });
+            AddUntilStep("its stepper shows it", () => stepper(2).Current == 2);
+            AddStep("more variation", () => stepper(2).Current += 1);
+            AddAssert("explained in the library's words", () => editor.Problem == "“Size varies by” must be between 0 and 2.");
+        }
+
+        [Test]
+        public void TestDeletingPresets()
+        {
+            AddAssert("saved", () => editor.SavePreset("Mine") == null);
+            AddAssert("can delete it", () => editor.LoadedPreset?.Name == "Mine" && text().Contains("Delete \"Mine\""));
+            AddStep("delete", () => editor.DeleteLoadedPreset());
+            AddAssert("gone", () => presets.All().Count == 0 && !text().Contains("| Mine |"));
+            AddAssert("nothing to delete", () => editor.LoadedPreset == null);
+            AddAssert("built-in presets can't be", () =>
+            {
+                click("200 × 256");
+                return editor.LoadedPreset == null;
+            });
         }
 
         [Test]

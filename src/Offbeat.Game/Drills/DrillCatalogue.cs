@@ -5,7 +5,11 @@ using Offbeat.Core.Drills;
 namespace Offbeat.Game.Drills
 {
     /// <summary>A setting of a drill the player can change.</summary>
-    public abstract record DrillParameter(string Label);
+    public abstract record DrillParameter(string Label)
+    {
+        /// <summary>Whether it applies to a spec (e.g. a speed test's seconds only when it's timed). Always, if null.</summary>
+        public Func<DrillSpec, bool>? Shown { get; init; }
+    }
 
     /// <summary>A number, stepped up and down.</summary>
     /// <param name="Label">What it's called.</param>
@@ -113,8 +117,10 @@ namespace Offbeat.Game.Drills
                 {
                     option<SpeedTestDrill>("Ends after", new[] { (0, "A time"), (1, "A number of taps") }, s => s.Taps != null ? 1 : 0,
                         (s, v) => v == 1 ? s with { Seconds = null, Taps = s.Taps ?? 100 } : s with { Seconds = s.Seconds ?? 10, Taps = null }),
-                    number<SpeedTestDrill>("Length", 1, 2000, 5, "s or taps", s => s.Seconds ?? s.Taps ?? 10,
-                        (s, v) => s.Taps != null ? s with { Taps = (int)v } : s with { Seconds = (int)v }),
+                    number<SpeedTestDrill>("Length", 1, 120, 5, "s", s => s.Seconds ?? 10, (s, v) => s with { Seconds = (int)v, Taps = null })
+                        with { Shown = s => ((SpeedTestDrill)s).Taps == null },
+                    number<SpeedTestDrill>("Taps", 10, 2000, 10, "taps", s => s.Taps ?? 100, (s, v) => s with { Taps = (int)v, Seconds = null })
+                        with { Shown = s => ((SpeedTestDrill)s).Taps != null },
                 },
                 new (string, DrillSpec)[]
                 {

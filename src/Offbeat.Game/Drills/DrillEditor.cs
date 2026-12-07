@@ -26,7 +26,30 @@ namespace Offbeat.Game.Drills
         private SpriteText explanation = null!, description = null!, problem = null!, saveMessage = null!;
         private FillFlowContainer presetRow = null!, parameters = null!, saving = null!;
         private OffbeatTextBox presetName = null!;
-        private OffbeatButton saveButton = null!;
+        private OffbeatButton saveButton = null!, deleteButton = null!;
+        private DrillPreset? loadedPreset;
+        private readonly List<(NumberParameter Parameter, NumberStepper Stepper)> steppers = new List<(NumberParameter, NumberStepper)>();
+
+        /// <summary>Names a spec's properties (as validation messages use them) as the library labels them.</summary>
+        private static readonly Dictionary<string, string> labels = new Dictionary<string, string>
+        {
+            ["Bpm"] = "Tempo",
+            ["StartBpm"] = "Starting tempo",
+            ["EndBpm"] = "Ending tempo",
+            ["Notes"] = "Notes",
+            ["BurstSize"] = "Burst size",
+            ["SizeVariation"] = "Size varies by",
+            ["GapQuarters"] = "Rest between",
+            ["Bursts"] = "Bursts",
+            ["Seconds"] = "Length",
+            ["Taps"] = "Taps",
+            ["Beats"] = "Beats",
+            ["Snaps"] = "Snaps",
+            ["StepBpm"] = "Faster by",
+            ["NotesPerSet"] = "Notes a set",
+            ["MaxUnstableRate"] = "UR limit",
+            ["MaxSets"] = "Most sets",
+        };
 
         /// <summary>The drill as set (its seed is 0: each play gets its own).</summary>
         public DrillSpec Spec { get; private set; } = DrillCatalogue.TYPES[0].Default;
@@ -95,6 +118,7 @@ namespace Offbeat.Game.Drills
                         {
                             presetName = new OffbeatTextBox { Width = 240, Height = 32, PlaceholderText = "Preset name" },
                             saveButton = new OffbeatButton("Save as preset", () => SavePreset(presetName.Text)),
+                            deleteButton = new OffbeatButton("Delete preset", () => DeleteLoadedPreset()) { Alpha = 0 },
                             saveMessage = new SpriteText
                             {
                                 Anchor = Anchor.CentreLeft,
@@ -131,10 +155,11 @@ namespace Offbeat.Game.Drills
 
             try
             {
-                presets.Save(name, Spec);
-                saveMessage.Text = $"Saved \"{name.Trim()}\".";
+                var saved = presets.Save(name, Spec);
+                saveMessage.Text = $"Saved \"{saved.Name}\".";
                 presetName.Text = string.Empty;
                 rebuildPresets();
+                showLoaded(saved);
                 return null;
             }
             catch (ArgumentException e)
@@ -148,6 +173,37 @@ namespace Offbeat.Game.Drills
                 saveMessage.Text = "Couldn't save the preset.";
                 return saveMessage.Text.ToString();
             }
+        }
+
+        /// <summary>The player's own preset last loaded, which "Delete preset" removes.</summary>
+        public DrillPreset? LoadedPreset => loadedPreset;
+
+        /// <summary>Deletes the loaded preset of the player's own.</summary>
+        public void DeleteLoadedPreset()
+        {
+            if (loadedPreset == null || presets == null)
+                return;
+
+            try
+            {
+                presets.Delete(loadedPreset);
+                saveMessage.Text = $"Deleted \"{loadedPreset.Name}\".";
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+            {
+                Logger.Error(e, "Couldn't delete a drill preset.");
+                saveMessage.Text = "Couldn't delete the preset.";
+            }
+
+            showLoaded(null);
+            rebuildPresets();
+        }
+
+        private void showLoaded(DrillPreset? preset)
+        {
+            loadedPreset = preset;
+            deleteButton.Alpha = preset == null ? 0 : 1;
+            deleteButton.Text = preset == null ? "Delete preset" : $"Delete \"{preset.Name}\"";
         }
 
         private void setSpec(DrillSpec spec, bool rebuild)
@@ -178,7 +234,11 @@ namespace Offbeat.Game.Drills
             }
             catch (ArgumentException e)
             {
-                Problem = e.Message.Split(" (Parameter")[0];
+                // "SizeVariation must be…" → "“Size varies by” must be…": the player knows the setting by its label.
+                string message = e.Message.Split(" (Parameter")[0];
+                if (e.ParamName != null && labels.TryGetValue(e.ParamName, out string? label) && message.StartsWith(e.ParamName, StringComparison.Ordinal))
+                    message = $"“{label}”{message[e.ParamName.Length..]}";
+                Problem = message;
             }
 
             description.Text = Spec.Describe();
@@ -187,21 +247,38 @@ namespace Offbeat.Game.Drills
             Changed?.Invoke(Spec);
         }
 
-        private void onTypeChanged(int i) => setSpec(DrillCatalogue.TYPES[i].Default, rebuild: true);
+        private void onTypeChanged(int i)
+        {
+            showLoaded(null);
+            setSpec(DrillCatalogue.TYPES[i].Default, rebuild: true);
+        }
 
         private void buildParameters(DrillType drillType)
         {
             parameters.Clear();
 
+            steppers.Clear();
+
             foreach (var parameter in drillType.Parameters)
             {
+                if (parameter.Shown?.Invoke(Spec) == false)
+                    continue;
+
                 Drawable control;
 
                 switch (parameter)
                 {
                     case NumberParameter n:
                         var stepper = new NumberStepper(n.Get(Spec), n.Min, n.Max, n.Step, n.Unit);
-                        stepper.Changed += v => setSpec(n.Set(Spec, v), rebuild: false);
+                        stepper.Changed += v =>
+                        {
+                            setSpec(n.Set(Spec, v), rebuild: false);
+
+                            // One setting can move another (a smaller burst limits its variation): keep every stepper showing the spec.
+                            if (steppers.Any(x => x.Stepper.Current != Math.Clamp(x.Parameter.Get(Spec), x.Parameter.Min, x.Parameter.Max)))
+                                Schedule(() => buildParameters(drillType));
+                        };
+                        steppers.Add((n, stepper));
                         control = stepper;
                         break;
 
@@ -229,11 +306,13 @@ namespace Offbeat.Game.Drills
         {
             var drillType = DrillCatalogue.TypeOf(Spec);
             var all = new List<(string Name, DrillSpec Spec)>(drillType.Presets);
+            var saved = new List<DrillPreset>();
 
             try
             {
                 if (presets != null)
-                    all.AddRange(presets.All().Where(p => p.Spec.GetType() == Spec.GetType()).Select(p => (p.Name, p.Spec)));
+                    saved.AddRange(presets.All().Where(p => p.Spec.GetType() == Spec.GetType()));
+                all.AddRange(saved.Select(p => (p.Name, p.Spec)));
             }
             catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
             {
@@ -244,7 +323,12 @@ namespace Offbeat.Game.Drills
             foreach (var (name, spec) in all)
             {
                 var chosen = spec;
-                presetRow.Add(new OffbeatButton(name, () => setSpec(chosen, rebuild: true)));
+                var mine = saved.FirstOrDefault(p => p.Name == name && p.Spec == spec);
+                presetRow.Add(new OffbeatButton(name, () =>
+                {
+                    setSpec(chosen, rebuild: true);
+                    showLoaded(mine);
+                }));
             }
         }
 

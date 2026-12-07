@@ -59,13 +59,19 @@ namespace Offbeat.Game.Tests.Drills
         {
             var type = DrillCatalogue.TypeOf(new SpeedTestDrill());
             var mode = (OptionParameter)type.Parameters[0];
-            var length = (NumberParameter)type.Parameters[1];
+            var seconds = (NumberParameter)type.Parameters[1];
+            var taps = (NumberParameter)type.Parameters[2];
+
+            Assert.That(seconds.Shown!(type.Default), Is.True);
+            Assert.That(taps.Shown!(type.Default), Is.False);
 
             var counted = mode.Set(type.Default, 1);
             Assert.That(counted, Is.EqualTo(new SpeedTestDrill { Taps = 100 }));
-            Assert.That(length.Get(length.Set(counted, 250)), Is.EqualTo(250));
-            Assert.That(((SpeedTestDrill)length.Set(counted, 250)).Taps, Is.EqualTo(250));
+            Assert.That(seconds.Shown!(counted), Is.False);
+            Assert.That(taps.Shown!(counted), Is.True);
+            Assert.That(taps.Set(counted, 250), Is.EqualTo(new SpeedTestDrill { Taps = 250 }));
             Assert.That(mode.Set(counted, 0), Is.EqualTo(new SpeedTestDrill { Seconds = 10 }));
+            Assert.That(seconds.Max, Is.EqualTo(120), "the stepper stops where validation does");
         }
 
         [Test]

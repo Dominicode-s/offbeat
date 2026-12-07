@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Offbeat.Core.Drills;
+using Offbeat.Core.Scoring;
+using Offbeat.Game.Audio;
 using Offbeat.Game.Drills;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Shell;
@@ -35,6 +37,12 @@ namespace Offbeat.Game.Screens
         [Resolved(CanBeNull = true)]
         private RunStore? runs { get; set; }
 
+        [Resolved(CanBeNull = true)]
+        private AudioOutputMonitor? outputMonitor { get; set; }
+
+        /// <summary>The offset drills will be judged at (0 for none).</summary>
+        public long OffsetNanos => offsetNanos;
+
         private const int recent_count = 5;
         private FillFlowContainer recent = null!;
 
@@ -47,6 +55,7 @@ namespace Offbeat.Game.Screens
         private Choice<bool> useOffset = null!;
         private FillFlowContainer offsetRow = null!;
         private long offsetNanos;
+        private readonly osu.Framework.Bindables.Bindable<AudioDeviceIdentity?> output = new osu.Framework.Bindables.Bindable<AudioDeviceIdentity?>();
         private Choice<double> od = null!;
         private Choice<bool> metronome = null!, hitSounds = null!;
         private SpriteText keys = null!, message = null!, offsetNote = null!;
@@ -107,6 +116,11 @@ namespace Offbeat.Game.Screens
 
             showOffset();
             useOffset.Changed += _ => showOffset();
+            if (outputMonitor != null)
+            {
+                output.BindTo(outputMonitor.Current);
+                output.BindValueChanged(_ => showOffset());
+            }
             keys.Text = $"Tap with {currentKeys().Describe()} or the mouse buttons.";
             showRecent();
         }
@@ -147,12 +161,31 @@ namespace Offbeat.Game.Screens
                 return;
             }
 
+            // Only an offset the Offset screen would recommend, measured on the output playing now.
+            if (!OffsetRecommendation.IsReliable(latest.MeanNanos, 60e9 / latest.Bpm))
+            {
+                offsetRow.Hide();
+                offsetNanos = 0;
+                offsetNote.Text = "Your last offset test didn't give a reliable offset, so drills are judged without one. Run it again.";
+                return;
+            }
+
+            if (ProfileStore.NeedsRetest(latest, outputMonitor?.Current.Value))
+            {
+                offsetRow.Hide();
+                offsetNanos = 0;
+                offsetNote.Text = $"Your offset was measured on {latest.Device!.Name}, not the output playing now, so drills are judged without it. "
+                                  + "Run the offset test again.";
+                return;
+            }
+
             offsetRow.Show();
             offsetNanos = useOffset.Current ? (long)Math.Round(latest.MeanNanos) : 0;
-            string ms = (latest.MeanNanos / 1e6).ToString("+0.0;−0.0;0.0", CultureInfo.InvariantCulture);
+            string ms = Math.Abs(latest.MeanNanos / 1e6).ToString("0.0", CultureInfo.InvariantCulture);
+            string late = latest.MeanNanos >= 0 ? "late" : "early";
             offsetNote.Text = useOffset.Current
-                ? $"Judged at your measured offset ({ms} ms), as osu! would judge you with it set."
-                : $"Judged against the sound card's own timing, ignoring your measured offset ({ms} ms).";
+                ? $"Judged at your offset (you tap {ms} ms {late} by the sound card), as osu! would with it set."
+                : $"Judged against the sound card's own timing, ignoring your offset (you tap {ms} ms {late}).";
         }
 
         private void start() => tryStart();
