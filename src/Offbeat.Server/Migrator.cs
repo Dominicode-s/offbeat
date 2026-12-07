@@ -114,7 +114,8 @@ namespace Offbeat.Server
 
         private static async Task execute(NpgsqlConnection connection, NpgsqlTransaction? transaction, string sql, CancellationToken cancellation)
         {
-            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            // No timeout: a migration (or waiting for another server's) can take as long as it takes; start-up can be cancelled.
+            await using var command = new NpgsqlCommand(sql, connection, transaction) { CommandTimeout = 0 };
             await command.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false);
         }
 

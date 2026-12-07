@@ -8,8 +8,10 @@ the same `Offbeat.Core` code the client uses, so a score is never taken on the c
 1. Install Docker with the compose plugin.
 2. `cp deploy/.env.example deploy/.env`, then set `POSTGRES_PASSWORD` (e.g. `openssl rand -base64 32`).
 3. `docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build`
-4. Point the reverse proxy at `http://127.0.0.1:8080` and have it terminate TLS. Set `TRUSTED_PROXY` to its address as
-   the server container sees it; only that address's `X-Forwarded-For` / `X-Forwarded-Proto` are believed.
+4. Point the reverse proxy at `http://127.0.0.1:8080` and have it terminate TLS. A proxy on the host reaches the server
+   through the compose network's gateway, `172.30.0.1`, which is the default `TRUSTED_PROXY`; a proxy in a container on
+   that network needs its own address (or `172.30.0.0/24`). Only trusted addresses' `X-Forwarded-For` /
+   `X-Forwarded-Proto` are believed, and with none set, nobody's are.
 5. Check `https://<your host>/healthz` says `{"status":"ok","database":"ok"}`.
 
 The schema migrates itself on start-up, before anything is served. Several server instances can start at once: an
@@ -25,7 +27,7 @@ Everything is in the `Offbeat` section, so as environment variables:
 | Variable | What |
 |---|---|
 | `Offbeat__Database` | Postgres connection string (required). |
-| `Offbeat__TrustedProxies__0`, `__1`… | Reverse proxy addresses whose forwarded headers are believed. |
+| `Offbeat__TrustedProxies__0`, `__1`… | Reverse proxy addresses or networks (CIDR) whose forwarded headers are believed. None: nobody's. |
 | `Offbeat__MinimumClientVersion` | Oldest client allowed to submit runs; empty for any. |
 | `Offbeat__MigrateOnStart` | `false` to skip migrating on start-up (tests). |
 

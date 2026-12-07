@@ -45,8 +45,20 @@ namespace Offbeat.Server
             });
             builder.Services.AddOptions<ForwardedHeadersOptions>().Configure<IOptions<ServerOptions>>((forwarded, server) =>
             {
+                // With no trusted proxy the middleware would believe anyone's headers: believe nobody's instead.
+                if (server.Value.TrustedProxies.Count == 0)
+                {
+                    forwarded.ForwardedHeaders = ForwardedHeaders.None;
+                    return;
+                }
+
                 foreach (string proxy in server.Value.TrustedProxies)
-                    forwarded.KnownProxies.Add(IPAddress.Parse(proxy));
+                {
+                    if (proxy.Contains('/', StringComparison.Ordinal))
+                        forwarded.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(proxy));
+                    else
+                        forwarded.KnownProxies.Add(IPAddress.Parse(proxy));
+                }
             });
 
             var app = builder.Build();

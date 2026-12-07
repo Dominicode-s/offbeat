@@ -31,11 +31,20 @@ services:
         condition: service_healthy
     environment:
       Offbeat__Database: Host=database;Database=offbeat;Username=offbeat;Password=${POSTGRES_PASSWORD}
-      # The reverse proxy's address as the server sees it (the compose network's gateway if the proxy runs on the host).
-      Offbeat__TrustedProxies__0: ${TRUSTED_PROXY:-172.17.0.1}
+      # The reverse proxy's address as the server sees it. A proxy on the host reaches the server through this
+      # network's gateway, fixed below; a proxy in its own container on this network needs its address here instead.
+      Offbeat__TrustedProxies__0: ${TRUSTED_PROXY:-172.30.0.1}
       Offbeat__MinimumClientVersion: ${MINIMUM_CLIENT_VERSION:-}
     ports:
       - "127.0.0.1:8080:8080"
+
+# A fixed subnet, so the gateway a host proxy's connections come from is known.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
 
 volumes:
   database:

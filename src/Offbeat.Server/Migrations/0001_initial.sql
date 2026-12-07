@@ -51,7 +51,9 @@ CREATE TABLE runs (
 
 CREATE INDEX runs_by_drill ON runs (drill_id, status);
 CREATE INDEX runs_by_user ON runs (user_id, submitted_at);
+-- The same player sending the same run twice is one run; another account sending it is a replay to flag, so findable.
 CREATE UNIQUE INDEX runs_no_duplicates ON runs (user_id, log_sha256);
+CREATE INDEX runs_by_log ON runs (log_sha256);
 
 CREATE TABLE audit_log (
     id     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

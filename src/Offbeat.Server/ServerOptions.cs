@@ -16,8 +16,8 @@ namespace Offbeat.Server
         public string Database { get; set; } = string.Empty;
 
         /// <summary>
-        /// Addresses of the reverse proxies in front of the server (which handle TLS). Only their X-Forwarded-For and
-        /// X-Forwarded-Proto are believed; empty means none are.
+        /// Addresses (e.g. 172.30.0.1) or networks (e.g. 172.30.0.0/24) of the reverse proxies in front of the server, which
+        /// handle TLS. Only their X-Forwarded-For and X-Forwarded-Proto are believed; empty means nobody's are.
         /// </summary>
         public List<string> TrustedProxies { get; set; } = new List<string>();
 
