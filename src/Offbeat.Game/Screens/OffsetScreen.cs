@@ -7,11 +7,13 @@ using Offbeat.Game.Graphics;
 using Offbeat.Game.Input;
 using Offbeat.Game.Offset;
 using Offbeat.Game.Shell;
+using Offbeat.Game.Store;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Logging;
 using osu.Framework.Screens;
 using TimingClock = Offbeat.Core.Timing.Clock;
 
@@ -43,6 +45,12 @@ namespace Offbeat.Game.Screens
         [Resolved(CanBeNull = true)]
         private OffbeatShell? shell { get; set; }
 
+        [Resolved(CanBeNull = true)]
+        private ProfileStore? store { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private AudioOutputMonitor? outputMonitor { get; set; }
+
         /// <summary>After a test, clicks stay blocked this long: a mouse-button tap a beat later mustn't press Start.</summary>
         private const double unlock_delay_ms = 1000;
 
@@ -53,6 +61,8 @@ namespace Offbeat.Game.Screens
         private SpriteText modeDescription = null!, tempo = null!, status = null!, setupMessage = null!;
         private Box progressFill = null!;
         private ApproachCue cue = null!;
+        private RetestReminder reminder = null!;
+        private ProfilePicker? picker;
 
         private double bpm = OffsetTestSession.DEFAULT_BPM;
         private Metronome? metronome;
@@ -67,6 +77,15 @@ namespace Offbeat.Game.Screens
 
         /// <summary>The results view of the last completed test, while shown.</summary>
         public OffsetResults? Results { get; private set; }
+
+        /// <summary>The result saved for the last completed test, if it was saved.</summary>
+        public OffsetResult? LastSaved { get; private set; }
+
+        /// <summary>The profile picker, if profiles are stored.</summary>
+        public ProfilePicker? Picker => picker;
+
+        /// <summary>The audio-output re-test reminder.</summary>
+        public RetestReminder Reminder => reminder;
 
         /// <summary>Raised when a test completes.</summary>
         public event Action<OffsetTestSession>? TestCompleted;
@@ -94,6 +113,8 @@ namespace Offbeat.Game.Screens
                                 Font = OffbeatFont.Sans(OffbeatFont.LEAD),
                                 Colour = OffbeatColours.MUTED,
                             },
+                            reminder = new RetestReminder(),
+                            store != null ? labelled("Profile", picker = new ProfilePicker()) : Empty(),
                             labelled("Mode", new FillFlowContainer
                             {
                                 AutoSizeAxes = Axes.Both,
@@ -196,6 +217,8 @@ namespace Offbeat.Game.Screens
             };
             modeDescription.Text = describe(mode.Current);
             showTempo();
+
+            picker?.Changed += _ => reminder.Refresh();
         }
 
         protected override void LoadComplete()
@@ -287,6 +310,9 @@ namespace Offbeat.Game.Screens
             Completed = finished;
             unlockInputSoon();
 
+            // Only a test that was just run is saved: results shown from history already are.
+            string saved = announce ? save(finished) : string.Empty;
+
             setupMessage.Text = string.Empty;
             results.Child = new FillFlowContainer
             {
@@ -297,6 +323,7 @@ namespace Offbeat.Game.Screens
                 Children = new Drawable[]
                 {
                     Results = new OffsetResults(finished),
+                    new SpriteText { Text = saved, Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
                     new OffbeatButton("Test again", showSetup),
                 },
             };
@@ -308,6 +335,35 @@ namespace Offbeat.Game.Screens
 
             if (announce)
                 TestCompleted?.Invoke(finished);
+        }
+
+        /// <summary>Saves a finished test to the current profile. Returns a line saying where it went (or that it didn't).</summary>
+        private string save(OffsetTestSession finished)
+        {
+            LastSaved = null;
+
+            if (store?.IsAvailable != true)
+                return "Not saved: progress isn't being saved this session.";
+
+            try
+            {
+                var profile = picker?.Current ?? store.Current();
+                LastSaved = store.Save(profile, finished, outputMonitor?.Refresh());
+                reminder.Refresh();
+                return $"Saved to {profile.Name}.";
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+            {
+                Logger.Error(e, "Couldn't save the offset result.");
+                return "Couldn't save this result.";
+            }
+        }
+
+        /// <summary>Finishes as if <paramref name="finished"/> had just been played: shown and saved. For tests.</summary>
+        internal void FinishForTest(OffsetTestSession finished)
+        {
+            session = finished;
+            complete();
         }
 
         private void showSetup()
