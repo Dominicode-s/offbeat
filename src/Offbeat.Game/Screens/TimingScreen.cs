@@ -13,6 +13,14 @@ namespace Offbeat.Game.Screens
     /// <summary>Live figures from the timing core. Grows into the full debug screen in #6.</summary>
     public partial class TimingScreen : OffbeatScreen
     {
+        /// <summary>
+        /// Figures refresh at 10 Hz, not every frame: formatting allocates, and this screen reports GC effects on input
+        /// timing, so it mustn't create a steady stream of garbage itself.
+        /// </summary>
+        private const double refresh_interval_ms = 100;
+
+        private static readonly CultureInfo invariant = CultureInfo.InvariantCulture;
+
         public override string Title => "Timing";
 
         [Resolved]
@@ -23,7 +31,8 @@ namespace Offbeat.Game.Screens
 
         private Stat clockResolution = null!, clockCost = null!;
         private Stat inputQueued = null!, inputDropped = null!, inputGc = null!;
-        private Stat audioRate = null!, audioDrift = null!, audioError = null!;
+        private Stat audioRate = null!, audioDrift = null!, audioBias = null!;
+        private double lastRefresh = double.NegativeInfinity;
 
         [BackgroundDependencyLoader]
         private void load()
@@ -38,7 +47,7 @@ namespace Offbeat.Game.Screens
                 {
                     row(clockResolution = new Stat("Clock resolution"), clockCost = new Stat("Clock read cost")),
                     row(inputQueued = new Stat("Input events"), inputDropped = new Stat("Dropped"), inputGc = new Stat("Possibly late (GC)")),
-                    row(audioRate = new Stat("Audio rate"), audioDrift = new Stat("Device drift"), audioError = new Stat("Worst clock bias")),
+                    row(audioRate = new Stat("Audio rate"), audioDrift = new Stat("Device drift"), audioBias = new Stat("Worst clock bias")),
                 },
             };
         }
@@ -50,8 +59,14 @@ namespace Offbeat.Game.Screens
             // Measuring the clock spins for a moment: keep it off the update thread.
             Task.Run(() => ClockStats.MeasureClock()).ContinueWith(t => Schedule(() =>
             {
-                clockResolution.Value = $"{t.Result.MinStepNanos} ns";
-                clockCost.Value = $"{t.Result.CallCostNanos:0} ns";
+                if (!t.IsCompletedSuccessfully)
+                {
+                    clockResolution.Value = clockCost.Value = "Unavailable";
+                    return;
+                }
+
+                clockResolution.Value = $"{t.Result.MinStepNanos.ToString(invariant)} ns";
+                clockCost.Value = $"{t.Result.CallCostNanos.ToString("0", invariant)} ns";
             }), TaskScheduler.Default);
         }
 
@@ -59,22 +74,27 @@ namespace Offbeat.Game.Screens
         {
             base.Update();
 
+            if (Time.Current - lastRefresh < refresh_interval_ms)
+                return;
+
+            lastRefresh = Time.Current;
+
             var input = timedInput.Stats;
-            inputQueued.Value = input.Queued.ToString(CultureInfo.InvariantCulture);
-            inputDropped.Value = input.Dropped.ToString(CultureInfo.InvariantCulture);
-            inputGc.Value = input.GcDuringWait.ToString(CultureInfo.InvariantCulture);
+            inputQueued.Value = input.Queued.ToString(invariant);
+            inputDropped.Value = input.Dropped.ToString(invariant);
+            inputGc.Value = input.GcDuringWait.ToString(invariant);
 
             var current = metronome.Metronome;
             if (current?.IsReady != true)
             {
-                audioRate.Value = audioDrift.Value = audioError.Value = current == null ? "Unavailable" : "Starting";
+                audioRate.Value = audioDrift.Value = audioBias.Value = current == null ? "Unavailable" : "Starting";
                 return;
             }
 
             var audio = current.Stats;
-            audioRate.Value = $"{audio.MeasuredSampleRate:0.00} Hz";
-            audioDrift.Value = $"{(audio.MeasuredSampleRate / audio.SampleRate - 1) * 1e6:+0.0;-0.0} ppm";
-            audioError.Value = $"{audio.WorstBiasNanos / 1e6:0.00} ms";
+            audioRate.Value = audio.MeasuredSampleRate.ToString("0.00", invariant) + " Hz";
+            audioDrift.Value = ((audio.MeasuredSampleRate / audio.SampleRate - 1) * 1e6).ToString("+0.0;-0.0", invariant) + " ppm";
+            audioBias.Value = (audio.WorstBiasNanos / 1e6).ToString("0.00", invariant) + " ms";
         }
 
         private static FillFlowContainer row(params Drawable[] stats) => new FillFlowContainer

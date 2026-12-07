@@ -52,16 +52,27 @@ namespace Offbeat.Game.Screens
             };
         }
 
+        private (bool Precise, int AudioState, int SampleRate) shownState = (false, -1, 0);
+
         protected override void Update()
         {
             base.Update();
 
-            inputStat.Value = timedInput.IsPrecise ? "Precise" : "Standard (no raw input)";
-
             var current = metronome.Metronome;
-            audioStat.Value = current == null ? "Unavailable"
-                : current.IsReady ? $"Locked, {current.SampleRate / 1000.0:0.#} kHz"
-                : "Starting";
+            var state = (timedInput.IsPrecise, current == null ? 0 : current.IsReady ? 2 : 1, current?.SampleRate ?? 0);
+
+            // Only format when something changed: no garbage every frame.
+            if (state == shownState)
+                return;
+
+            shownState = state;
+            inputStat.Value = state.IsPrecise ? "Precise" : "Standard (no raw input)";
+            audioStat.Value = state.Item2 switch
+            {
+                0 => "Unavailable",
+                1 => "Starting",
+                _ => $"Locked, {(state.Item3 / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} kHz",
+            };
         }
     }
 }

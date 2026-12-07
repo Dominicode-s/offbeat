@@ -82,7 +82,7 @@ namespace Offbeat.Game.Shell
             public Item(string title, Action select)
             {
                 RelativeSizeAxes = Axes.X;
-                Height = 36;
+                Height = 40;
                 Action = select;
 
                 Children = new Drawable[]
@@ -94,7 +94,7 @@ namespace Offbeat.Game.Shell
                         Height = 0.6f,
                         Anchor = Anchor.CentreLeft,
                         Origin = Anchor.CentreLeft,
-                        X = -14,
+                        X = -16,
                         Colour = OffbeatColours.SIGNAL,
                         Alpha = 0,
                     },
@@ -103,7 +103,7 @@ namespace Offbeat.Game.Shell
                         Text = title,
                         Anchor = Anchor.CentreLeft,
                         Origin = Anchor.CentreLeft,
-                        Font = OffbeatFont.Sans(OffbeatFont.BODY + 1, FontWeight.Medium),
+                        Font = OffbeatFont.Sans(OffbeatFont.BODY, FontWeight.Medium),
                         Colour = OffbeatColours.MUTED,
                     },
                 };
@@ -152,7 +152,7 @@ namespace Offbeat.Game.Shell
                     new SpriteText
                     {
                         Text = "offbeat",
-                        Font = OffbeatFont.Sans(22, FontWeight.SemiBold),
+                        Font = OffbeatFont.Sans(OffbeatFont.WORDMARK, FontWeight.SemiBold),
                         Colour = OffbeatColours.PAPER,
                     },
                     new Box
@@ -160,7 +160,7 @@ namespace Offbeat.Game.Shell
                         Size = new osuTK.Vector2(5),
                         Anchor = Anchor.TopRight,
                         Origin = Anchor.TopLeft,
-                        Position = new osuTK.Vector2(3, 7),
+                        Position = new osuTK.Vector2(4, 8),
                         Colour = OffbeatColours.SIGNAL,
                     },
                 };

@@ -60,8 +60,12 @@ namespace Offbeat.FontBaker
                 if (glyphId == 0 && c != 32)
                     continue; // not in this font
 
-                float advance = font.GetGlyphWidths(new[] { glyphId }, out var boundsArray)[0];
-                var bounds = boundsArray[0];
+                float advance = font.GetGlyphWidths(new[] { glyphId }, out _)[0];
+
+                // The cell must hold everything the rasteriser draws: take the outline's own bounds (the metrics' bounds
+                // are hinted and can be a fraction of a pixel smaller, clipping antialiased edges).
+                using var outline = font.GetGlyphPath(glyphId);
+                var bounds = outline?.TightBounds ?? SKRect.Empty;
 
                 int left = (int)Math.Floor(bounds.Left), top = (int)Math.Floor(bounds.Top);
                 // osu-framework can't create a texture for an empty glyph (e.g. space): give blank glyphs a 1×1
@@ -130,7 +134,8 @@ namespace Offbeat.FontBaker
             hb.SetScale(face.UnitsPerEm, face.UnitsPerEm);
             double scale = (double)font_size / face.UnitsPerEm;
 
-            var ascii = glyphs.Where(g => g.Char is >= 33 and <= 126).ToList();
+            // Printable ASCII plus Latin-1 letters and the typographic punctuation baked above.
+            var ascii = glyphs.Where(g => g.Char is (>= 33 and <= 126) or (>= 192 and <= 255) or >= 0x2018).ToList();
             var pairs = new List<(int, int, int)>();
             using var buffer = new HarfBuzzSharp.Buffer();
 
@@ -189,7 +194,7 @@ namespace Offbeat.FontBaker
             w.Write((byte)1);
             w.Write(14 + fontName.Length);
             w.Write((short)font_size);
-            w.Write((byte)0b0000_0011); // smooth, unicode
+            w.Write((byte)0b1100_0000); // smooth, unicode (BMFont numbers bits from the most significant)
             w.Write((byte)0); // charset
             w.Write((ushort)100); // stretchH
             w.Write((byte)4); // aa

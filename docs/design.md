@@ -39,12 +39,14 @@ Early and late on hit error bars are shown by position (left/right of centre), n
 
 - **Offbeat Sans** for UI text and **Offbeat Mono** for every number that changes (timings, UR, BPM, counters), so digits don't jitter. They are IBM Plex Sans and IBM Plex Mono, baked into osu-framework's bitmap font format by `tools/Offbeat.FontBaker` and renamed because "Plex" is a Reserved Font Name under the SIL Open Font License. The licence ships next to them in `src/Offbeat.Resources/Fonts/`.
 - Weights: Regular for text, Medium for emphasis and navigation, SemiBold for headline figures only.
+- The one exception: the "offbeat" wordmark at the top of the rail is 22 px SemiBold, with a small `signal` square set just off its baseline grid. It's the brand mark, not a control; nothing else gets decorative accent.
 - Scale: 12 / 14 / 18 / 28 / 56 px. The 56 px size is for the single headline figure on a results screen.
 - Labels above values, in `muted`, 12 px, sentence case. No all-caps tracking-heavy labels.
 
 ## Layout
 
-- 8 px base grid. Page margins 48 px at 1280×720, scaling with window size.
+- 8 px base grid. Page margins 48 px at 1366×768 (the layout size; the window scales it), scaling with window size.
+- Results screens: headline figure top-left, supporting stats in a single row beneath, chart full width below that.
 - Navigation is a plain text list down the left edge; the current item has a 2 px `signal` bar beside it.
 - Screen titles sit top-left in 28 px Medium. No subtitles that restate the title.
 
@@ -59,4 +61,3 @@ dotnet run --project tools/Offbeat.FontBaker -c Release -- IBMPlexSans-Regular.t
 ```
 
 Source TTFs come from the official IBM Plex releases (github.com/IBM/plex). Bake Regular, Medium and SemiBold of both families.
-- Results screens: headline figure top-left, supporting stats in a single row beneath, chart full width below that.

@@ -7,6 +7,7 @@ using Offbeat.Game.Screens;
 using Offbeat.Game.Shell;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Screens;
 using osu.Framework.Testing;
 
 namespace Offbeat.Game.Tests.Visual
@@ -34,7 +35,7 @@ namespace Offbeat.Game.Tests.Visual
                 };
             });
             AddStep("open home", () => shell.Navigate(0));
-            AddUntilStep("home is current", () => shell.CurrentScreen is HomeScreen);
+            AddUntilStep("home is shown", () => shown<HomeScreen>());
         }
 
         [Test]
@@ -45,7 +46,7 @@ namespace Offbeat.Game.Tests.Visual
                 InputManager.MoveMouseTo(shell.Rail.Items.Single(i => i.Title == "Timing"));
                 InputManager.Click(osuTK.Input.MouseButton.Left);
             });
-            AddUntilStep("timing is current", () => shell.CurrentScreen is TimingScreen);
+            AddUntilStep("timing is shown", () => shown<TimingScreen>());
             AddAssert("rail marks Timing", () => shell.Rail.Items.Single(i => i.Current).Title == "Timing");
 
             AddStep("click Home", () =>
@@ -53,8 +54,28 @@ namespace Offbeat.Game.Tests.Visual
                 InputManager.MoveMouseTo(shell.Rail.Items.Single(i => i.Title == "Home"));
                 InputManager.Click(osuTK.Input.MouseButton.Left);
             });
-            AddUntilStep("home is current again", () => shell.CurrentScreen is HomeScreen);
+            AddUntilStep("home is shown again", () => shown<HomeScreen>());
             AddAssert("rail marks Home", () => shell.Rail.Items.Single(i => i.Current).Title == "Home");
+        }
+
+        [Test]
+        public void TestRapidNavigationEndsOnTheLastChoice()
+        {
+            AddStep("navigate twice in one frame", () =>
+            {
+                shell.Navigate(1);
+                shell.Navigate(0);
+            });
+            AddUntilStep("home is shown", () => shown<HomeScreen>());
+            AddAssert("rail marks Home", () => shell.Rail.Items.Single(i => i.Current).Title == "Home");
+
+            AddStep("navigate three times in one frame", () =>
+            {
+                shell.Navigate(1);
+                shell.Navigate(0);
+                shell.Navigate(1);
+            });
+            AddUntilStep("timing is shown", () => shown<TimingScreen>());
         }
 
         [Test]
@@ -65,5 +86,8 @@ namespace Offbeat.Game.Tests.Visual
             AddStep("navigate to Home again", () => shell.Navigate(0));
             AddAssert("same screen instance", () => shell.CurrentScreen == before);
         }
+
+        /// <summary>The given screen is current, loaded and visible: what the user actually sees.</summary>
+        private bool shown<T>() where T : OffbeatScreen => shell.CurrentScreen is T screen && screen.IsLoaded && screen.IsCurrentScreen() && screen.Alpha > 0;
     }
 }

@@ -13,11 +13,17 @@ namespace Offbeat.Game.Shell
     /// The app's frame: navigation rail on the left, the current screen on the right. Picking a rail item replaces
     /// the current top-level screen (the stack never grows from navigation).
     /// </summary>
+    /// <remarks>
+    /// A screen that is still loading can't be exited cleanly (the framework keeps it on the stack and cancels any push
+    /// on top of it), so navigation requested meanwhile is remembered and applied once the screen has entered. Only the
+    /// latest request counts.
+    /// </remarks>
     public partial class OffbeatShell : CompositeDrawable
     {
         private readonly List<Func<OffbeatScreen>> destinations = new List<Func<OffbeatScreen>>();
         private readonly ScreenStack stack;
         private int current = -1;
+        private int? pending;
 
         public OffbeatShell()
         {
@@ -36,6 +42,7 @@ namespace Offbeat.Game.Shell
             };
 
             Rail.Selected += Navigate;
+            stack.ScreenPushed += (_, _) => applyPending();
         }
 
         public NavigationRail Rail { get; }
@@ -51,12 +58,42 @@ namespace Offbeat.Game.Shell
 
         public void Navigate(int index)
         {
-            if (index == current || index < 0 || index >= destinations.Count)
+            if (index < 0 || index >= destinations.Count)
+                return;
+
+            Rail.SetCurrent(index);
+
+            if (stack.CurrentScreen is Drawable screen && !screen.IsLoaded)
+            {
+                // Still loading: apply once it has entered.
+                pending = index;
+                return;
+            }
+
+            show(index);
+        }
+
+        protected override void Update()
+        {
+            base.Update();
+            applyPending();
+        }
+
+        private void applyPending()
+        {
+            if (pending is not int index || stack.CurrentScreen is Drawable { IsLoaded: false })
+                return;
+
+            pending = null;
+            show(index);
+        }
+
+        private void show(int index)
+        {
+            if (index == current)
                 return;
 
             current = index;
-            Rail.SetCurrent(index);
-
             stack.CurrentScreen?.Exit();
             stack.Push(destinations[index]());
         }

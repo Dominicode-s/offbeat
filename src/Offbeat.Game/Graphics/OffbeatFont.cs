@@ -22,6 +22,9 @@ namespace Offbeat.Game.Graphics
         public const float TITLE = 28;
         public const float FIGURE = 56;
 
+        /// <summary>The wordmark only (docs/design.md lists it as the one exception to the scale).</summary>
+        public const float WORDMARK = 22;
+
         /// <summary>UI text.</summary>
         public static FontUsage Sans(float size = BODY, FontWeight weight = FontWeight.Regular) => new FontUsage(SANS_FAMILY, size, weight.ToString());
 

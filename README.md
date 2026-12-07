@@ -42,7 +42,7 @@ dotnet publish src/Offbeat.Desktop -c Release -r win-x64 -o dist
 
 ## License
 
-[MIT](LICENSE). Offbeat is built on [osu-framework](https://github.com/ppy/osu-framework) (MIT). Audio uses [BASS](https://www.un4seen.com/), which is free for non-commercial use only; Offbeat is free and must stay that way unless a BASS licence is bought.
+[MIT](LICENSE). The bundled fonts, Offbeat Sans and Offbeat Mono, are IBM Plex Sans and IBM Plex Mono under the [SIL Open Font License](src/Offbeat.Resources/Fonts/LICENSE.txt); release builds include it in `licenses/`. Offbeat is built on [osu-framework](https://github.com/ppy/osu-framework) (MIT). Audio uses [BASS](https://www.un4seen.com/), which is free for non-commercial use only; Offbeat is free and must stay that way unless a BASS licence is bought.
 
 ## Contributing
 
