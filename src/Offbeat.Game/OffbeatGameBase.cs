@@ -1,3 +1,4 @@
+using Offbeat.Game.Graphics;
 using Offbeat.Resources;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
@@ -7,20 +8,16 @@ using osuTK;
 
 namespace Offbeat.Game
 {
+    /// <summary>Shared by the game and the visual test browser: resources, fonts and scaling.</summary>
     public partial class OffbeatGameBase : osu.Framework.Game
     {
-        // Anything in this class is shared between the test browser and the game implementation.
-        // It allows for caching global dependencies that should be accessible to tests, or changing
-        // the screen scaling for all components including the test browser and framework overlays.
-
         protected override Container<Drawable> Content { get; }
 
         protected OffbeatGameBase()
         {
-            // Ensure game and tests scale with window size and screen DPI.
+            // Scale with window size and DPI. Layouts are designed at 1366×768.
             base.Content.Add(Content = new DrawSizePreservingFillContainer
             {
-                // You may want to change TargetDrawSize to your "default" resolution, which will decide how things scale and position when using absolute coordinates.
                 TargetDrawSize = new Vector2(1366, 768)
             });
         }
@@ -29,6 +26,12 @@ namespace Offbeat.Game
         private void load()
         {
             Resources.AddStore(new DllResourceStore(typeof(OffbeatResources).Assembly));
+
+            foreach (string family in new[] { OffbeatFont.SANS_FAMILY, OffbeatFont.MONO_FAMILY })
+            {
+                foreach (var weight in new[] { FontWeight.Regular, FontWeight.Medium, FontWeight.SemiBold })
+                    AddFont(Resources, $@"Fonts/{family}/{family}-{weight}");
+            }
         }
     }
 }

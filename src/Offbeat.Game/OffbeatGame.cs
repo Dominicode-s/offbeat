@@ -2,11 +2,13 @@ using System.Linq;
 using Offbeat.Core.Input;
 using Offbeat.Game.Audio;
 using Offbeat.Game.Input;
+using Offbeat.Game.Screens;
+using Offbeat.Game.Shell;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Input.Handlers.Mouse;
 using osu.Framework.Platform;
-using osu.Framework.Screens;
+
 
 namespace Offbeat.Game
 {
@@ -14,7 +16,7 @@ namespace Offbeat.Game
     {
         private readonly TimedInputPump timedInput;
         private readonly MetronomeHost metronome = new MetronomeHost();
-        private ScreenStack screenStack = null!;
+        private OffbeatShell shell = null!;
         private DependencyContainer dependencies = null!;
 
         public OffbeatGame()
@@ -44,7 +46,9 @@ namespace Offbeat.Game
             foreach (var mouse in host.AvailableInputHandlers.OfType<MouseHandler>())
                 mouse.UseRelativeMode.Value = false;
 
-            Child = screenStack = new ScreenStack { RelativeSizeAxes = Axes.Both };
+            Child = shell = new OffbeatShell();
+            shell.AddDestination("Home", () => new HomeScreen());
+            shell.AddDestination("Timing", () => new TimingScreen());
             Add(timedInput);
             Add(metronome);
         }
@@ -53,7 +57,7 @@ namespace Offbeat.Game
         {
             base.LoadComplete();
 
-            screenStack.Push(new MainScreen());
+            shell.Navigate(0);
         }
     }
 }

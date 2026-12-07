@@ -1,0 +1,64 @@
+using System;
+using System.Collections.Generic;
+using Offbeat.Game.Graphics;
+using Offbeat.Game.Screens;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Shapes;
+using osu.Framework.Screens;
+
+namespace Offbeat.Game.Shell
+{
+    /// <summary>
+    /// The app's frame: navigation rail on the left, the current screen on the right. Picking a rail item replaces
+    /// the current top-level screen (the stack never grows from navigation).
+    /// </summary>
+    public partial class OffbeatShell : CompositeDrawable
+    {
+        private readonly List<Func<OffbeatScreen>> destinations = new List<Func<OffbeatScreen>>();
+        private readonly ScreenStack stack;
+        private int current = -1;
+
+        public OffbeatShell()
+        {
+            RelativeSizeAxes = Axes.Both;
+
+            InternalChildren = new Drawable[]
+            {
+                new Box { RelativeSizeAxes = Axes.Both, Colour = OffbeatColours.INK },
+                Rail = new NavigationRail(),
+                new Container
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Padding = new MarginPadding { Left = NavigationRail.WIDTH },
+                    Child = stack = new ScreenStack { RelativeSizeAxes = Axes.Both },
+                },
+            };
+
+            Rail.Selected += Navigate;
+        }
+
+        public NavigationRail Rail { get; }
+
+        public OffbeatScreen? CurrentScreen => stack.CurrentScreen as OffbeatScreen;
+
+        /// <summary>Adds a rail destination. <paramref name="create"/> makes a fresh screen each time it's opened.</summary>
+        public void AddDestination(string title, Func<OffbeatScreen> create)
+        {
+            destinations.Add(create);
+            Rail.Add(title);
+        }
+
+        public void Navigate(int index)
+        {
+            if (index == current || index < 0 || index >= destinations.Count)
+                return;
+
+            current = index;
+            Rail.SetCurrent(index);
+
+            stack.CurrentScreen?.Exit();
+            stack.Push(destinations[index]());
+        }
+    }
+}

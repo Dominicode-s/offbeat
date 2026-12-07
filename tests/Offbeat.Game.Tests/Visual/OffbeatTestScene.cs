@@ -2,7 +2,8 @@ using osu.Framework.Testing;
 
 namespace Offbeat.Game.Tests.Visual
 {
-    public abstract partial class OffbeatTestScene : TestScene
+    /// <summary>Runs tests inside an <see cref="OffbeatGameBase"/> (resources, fonts), with a manual input manager for simulating clicks.</summary>
+    public abstract partial class OffbeatTestScene : ManualInputManagerTestScene
     {
         protected override ITestSceneTestRunner CreateRunner() => new OffbeatTestSceneTestRunner();
 

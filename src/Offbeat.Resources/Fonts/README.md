@@ -1,0 +1,1 @@
+Offbeat Sans and Offbeat Mono are IBM Plex Sans and IBM Plex Mono (Copyright © 2017 IBM Corp.), converted to bitmap font atlases and renamed as the SIL Open Font License requires for the Reserved Font Name "Plex". Licence: LICENSE.txt (SIL OFL 1.1).
