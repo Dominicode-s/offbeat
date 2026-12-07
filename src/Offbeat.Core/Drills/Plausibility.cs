@@ -17,6 +17,17 @@ namespace Offbeat.Core.Drills
         /// <summary>More taps than this inside any one second: well beyond the fastest human tapping (low twenties).</summary>
         public const int MAX_TAPS_PER_SECOND = 30;
 
+        /// <summary>A speed test's rate above this, held over the whole test: past the best human speed tests.</summary>
+        public const double MAX_SUSTAINED_TAPS_PER_SECOND = 25;
+
+        /// <summary>
+        /// Gaps between taps this even (standard deviation over mean, over at least <see cref="EVENNESS_MIN_GAPS"/> gaps):
+        /// people mashing keys are far more uneven (around 0.15–0.4); a script's timer is not.
+        /// </summary>
+        public const double MIN_HUMAN_GAP_VARIATION = 0.03;
+
+        public const int EVENNESS_MIN_GAPS = 50;
+
         /// <summary>A UR below this over at least <see cref="STEADINESS_MIN_HITS"/> hits: the best players stream at about 50–70.</summary>
         public const double MIN_HUMAN_UNSTABLE_RATE = 20;
 
@@ -39,8 +50,19 @@ namespace Offbeat.Core.Drills
             ArgumentNullException.ThrowIfNull(run);
             var flags = new List<string>();
 
-            if (run.Sets.Any(s => fastestSecond(s.Judge.Taps) > MAX_TAPS_PER_SECOND))
+            // Chatter (a bouncing switch) isn't a tap: leave it out of the speed checks.
+            var taps = run.Sets.Select(s => realTaps(s)).ToArray();
+
+            if (taps.Any(t => fastestSecond(t) > MAX_TAPS_PER_SECOND))
                 flags.Add("inhuman-tap-rate");
+
+            if (run.Spec is SpeedTestDrill && run.Sets.Count > 0)
+            {
+                if (DrillAnalysis.Of(run.Sets[0]).Speed.TapsPerSecond > MAX_SUSTAINED_TAPS_PER_SECOND && !flags.Contains("inhuman-tap-rate"))
+                    flags.Add("inhuman-tap-rate");
+                if (gapVariation(taps[0]) is double variation && variation < MIN_HUMAN_GAP_VARIATION)
+                    flags.Add("too-even");
+            }
 
             var offsets = run.Sets.SelectMany(s => s.Judge.Judgements).Where(j => j.Result != HitResult.Miss).Select(j => j.OffsetNanos!.Value).ToArray();
 
@@ -56,8 +78,30 @@ namespace Offbeat.Core.Drills
             return flags;
         }
 
+        private static List<DrillTap> realTaps(DrillSetRun set)
+        {
+            var chatter = new HashSet<int>(DrillAnalysis.Of(set).ChatterTaps);
+            return set.Judge.Taps.Where((_, i) => !chatter.Contains(i)).ToList();
+        }
+
+        /// <summary>Standard deviation of the gaps between taps over their mean, or null with too few to say.</summary>
+        private static double? gapVariation(List<DrillTap> taps)
+        {
+            if (taps.Count - 1 < EVENNESS_MIN_GAPS)
+                return null;
+
+            var gaps = new double[taps.Count - 1];
+            for (int i = 1; i < taps.Count; i++)
+                gaps[i - 1] = taps[i].TimeNanos - taps[i - 1].TimeNanos;
+
+            double mean = gaps.Average();
+            if (mean <= 0)
+                return 0;
+            return Math.Sqrt(gaps.Average(g => (g - mean) * (g - mean))) / mean;
+        }
+
         /// <summary>The most taps in any one-second window.</summary>
-        private static int fastestSecond(IReadOnlyList<DrillTap> taps)
+        private static int fastestSecond(List<DrillTap> taps)
         {
             int most = 0;
             for (int start = 0, end = 0; end < taps.Count; end++)

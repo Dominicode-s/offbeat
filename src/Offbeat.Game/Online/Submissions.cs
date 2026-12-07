@@ -21,6 +21,9 @@ namespace Offbeat.Game.Online
     {
         private static readonly TimeSpan ranked_cache_lifetime = TimeSpan.FromMinutes(10);
 
+        /// <summary>How often to try sending what's waiting (as well as whenever someone signs in).</summary>
+        public const double RETRY_INTERVAL_MS = 5 * 60 * 1000;
+
         private static readonly string client_version =
             typeof(Submissions).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
 
@@ -49,13 +52,20 @@ namespace Offbeat.Game.Online
                 if (s.NewValue == AccountState.SignedIn)
                     RetryPending();
             }, true);
+
+            // Offline at start-up stays "signed in", so don't wait for the state to change: try again now and then.
+            Scheduler.AddDelayed(RetryPending, RETRY_INTERVAL_MS, repeat: true);
         }
 
         /// <summary>The ranked drills on the current server (cached for a few minutes). Empty if there's no server or it can't be reached.</summary>
-        public async Task<IReadOnlyList<RankedDrillInfo>> RankedAsync(CancellationToken cancellation = default)
+        public async Task<IReadOnlyList<RankedDrillInfo>> RankedAsync(CancellationToken cancellation = default) =>
+            await tryRankedAsync(cancellation).ConfigureAwait(false) ?? Array.Empty<RankedDrillInfo>();
+
+        /// <summary>The ranked drills, or null if they can't be listed right now (and none are cached).</summary>
+        private async Task<IReadOnlyList<RankedDrillInfo>?> tryRankedAsync(CancellationToken cancellation = default)
         {
             if (account.Server is not Uri server)
-                return Array.Empty<RankedDrillInfo>();
+                return null;
 
             if (ranked is var (cachedServer, at, drills) && cachedServer == server && DateTimeOffset.UtcNow - at < ranked_cache_lifetime)
                 return drills;
@@ -70,7 +80,7 @@ namespace Offbeat.Game.Online
             catch (OnlineException e)
             {
                 Logger.Log($"Couldn't list ranked drills: {e.Message}");
-                return ranked?.Drills ?? Array.Empty<RankedDrillInfo>();
+                return ranked is var (cachedFor, _, cached) && cachedFor == server ? cached : null;
             }
         }
 
@@ -100,34 +110,73 @@ namespace Offbeat.Game.Online
 
         private async Task submit(StoredRun stored, Action<string> report)
         {
-            if (account.Server is not Uri server || runs == null)
-                return;
-
-            var drill = Match(await RankedAsync().ConfigureAwait(false), stored.Spec, stored.OverallDifficulty);
-            if (drill == null)
-                return;
-
-            if (account.State.Value != AccountState.SignedIn)
+            try
             {
-                Schedule(() => report("A ranked drill: sign in (Account) to put runs like this on the leaderboard."));
-                return;
-            }
+                if (account.Server is not Uri server || runs == null || stored.Summary.Taps == 0)
+                    return;
 
-            runs.MarkRanked(stored.Id, drill.Id, server.ToString());
-            string result = await send(server, stored.Id, drill.Id).ConfigureAwait(false);
-            Schedule(() => report(result));
+                var drills = await tryRankedAsync().ConfigureAwait(false);
+                if (drills == null)
+                {
+                    // Can't tell yet whether it was a ranked drill: check again once the server can be reached.
+                    runs.MarkUnchecked(stored.Id, server.ToString());
+                    return;
+                }
+
+                if (Match(drills, stored.Spec, stored.OverallDifficulty) is not RankedDrillInfo drill)
+                    return;
+
+                runs.MarkRanked(stored.Id, drill.Id, server.ToString());
+
+                if (account.State.Value != AccountState.SignedIn)
+                {
+                    Schedule(() => report("A ranked drill: sign in (Account) and it'll go on the leaderboard."));
+                    return;
+                }
+
+                string result = await send(server, stored.Id, drill.Id).ConfigureAwait(false);
+                Schedule(() => report(result));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // A background task: never let it take the game down, and never lose the run (it stays stored).
+                Logger.Error(e, "Couldn't submit a run.");
+            }
         }
 
         private async Task retryPending()
         {
-            if (account.Server is not Uri server || runs == null)
-                return;
-
-            foreach (var (id, drillId) in runs.PendingSubmissions(server.ToString()))
+            try
             {
-                if (account.State.Value != AccountState.SignedIn)
+                if (account.Server is not Uri server || runs == null)
                     return;
-                await send(server, id, drillId).ConfigureAwait(false);
+
+                // Runs finished while the ranked drills couldn't be listed.
+                var uncheckedRuns = runs.Unchecked(server.ToString());
+                if (uncheckedRuns.Count > 0 && await tryRankedAsync().ConfigureAwait(false) is IReadOnlyList<RankedDrillInfo> drills)
+                {
+                    foreach (var run in uncheckedRuns)
+                    {
+                        if (run.Summary.Taps > 0 && Match(drills, run.Spec, run.OverallDifficulty) is RankedDrillInfo drill)
+                            runs.MarkRanked(run.Id, drill.Id, server.ToString());
+                        else
+                            runs.SetSubmission(run.Id, "not ranked");
+                    }
+                }
+
+                foreach (var (id, drillId) in runs.PendingSubmissions(server.ToString()))
+                {
+                    if (account.State.Value != AccountState.SignedIn || account.SessionToken == null)
+                        return;
+
+                    // Stop at a lost connection or session: the rest would fail the same way.
+                    if (await send(server, id, drillId).ConfigureAwait(false) is var result && (result.StartsWith("Couldn't reach", StringComparison.Ordinal) || result.Contains("Sign in", StringComparison.Ordinal)))
+                        return;
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Logger.Error(e, "Couldn't send waiting runs.");
             }
         }
 

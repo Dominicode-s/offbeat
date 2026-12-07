@@ -79,6 +79,13 @@ namespace Offbeat.Server.Runs
             if (player == null)
                 return Results.Unauthorized();
 
+            await using (var recent = database.CreateCommand("SELECT count(*) FROM runs WHERE user_id = $1 AND submitted_at > now() - interval '1 hour'"))
+            {
+                recent.Parameters.Add(new NpgsqlParameter { Value = player.Id });
+                if ((long)(await recent.ExecuteScalarAsync(cancellation).ConfigureAwait(false))! >= RateLimits.RUNS_PER_PLAYER_PER_HOUR)
+                    return Results.Problem("Too many runs this hour. Try again later.", statusCode: StatusCodes.Status429TooManyRequests);
+            }
+
             if (!ClientVersion.IsAtLeast(submission.ClientVersion, options.Value.MinimumClientVersion))
             {
                 return Results.Problem($"This version of Offbeat is too old to submit runs: update to {options.Value.MinimumClientVersion} or later.",
@@ -126,6 +133,9 @@ namespace Offbeat.Server.Runs
                 return Results.Problem($"The run couldn't be checked: {e.Message}", statusCode: StatusCodes.Status400BadRequest);
             }
 
+            if (run.Sets.Sum(s => s.Judge.Taps.Count) == 0)
+                return Results.Problem("Nothing was played.", statusCode: StatusCodes.Status400BadRequest);
+
             var summary = DrillSummary.Of(run);
             var flags = new List<string>(Plausibility.Check(run));
             byte[] hash = SHA256.HashData(log);
@@ -133,10 +143,11 @@ namespace Offbeat.Server.Runs
             await using var connection = await database.OpenConnectionAsync(cancellation).ConfigureAwait(false);
             await using var transaction = await connection.BeginTransactionAsync(cancellation).ConfigureAwait(false);
 
-            // The same run twice from one player is one run; another player's copy of it is a replay.
-            await using (var duplicates = new NpgsqlCommand("SELECT id, user_id FROM runs WHERE log_sha256 = $1", connection, transaction))
+            // The same run twice from one player is one run; another player's copy of it (on the same drill) is a replay.
+            await using (var duplicates = new NpgsqlCommand("SELECT id, user_id FROM runs WHERE log_sha256 = $1 AND drill_id = $2", connection, transaction))
             {
                 duplicates.Parameters.Add(new NpgsqlParameter { Value = hash });
+                duplicates.Parameters.Add(new NpgsqlParameter { Value = submission.DrillId });
                 await using var reader = await duplicates.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
                 while (await reader.ReadAsync(cancellation).ConfigureAwait(false))
                 {
@@ -168,7 +179,15 @@ namespace Offbeat.Server.Runs
                     insert.Parameters.Add(new NpgsqlParameter { Value = v });
                 insert.Parameters.Add(new NpgsqlParameter { Value = flags.ToArray(), NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text });
                 insert.Parameters.Add(new NpgsqlParameter { Value = hash });
-                runId = (long)(await insert.ExecuteScalarAsync(cancellation).ConfigureAwait(false))!;
+                try
+                {
+                    runId = (long)(await insert.ExecuteScalarAsync(cancellation).ConfigureAwait(false))!;
+                }
+                catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation)
+                {
+                    // The same run sent twice at once: the other request stored it.
+                    return Results.Conflict(new DuplicateRun(0, "This run was already submitted."));
+                }
             }
 
             if (flags.Count > 0)

@@ -69,13 +69,68 @@ namespace Offbeat.Core.Tests.Drills
         {
             var spec = new SpeedTestDrill { Seconds = 10 };
             var chart = spec.Generate();
-            DrillRun speed(long everyMs) => new DrillRun(spec, 8, new[]
+            // Taps every so often, with a human's ±20% unevenness.
+            DrillRun speed(long everyMs)
             {
-                new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, Enumerable.Range(0, (int)(10_000 / everyMs)).Select(i => new DrillTap(i * everyMs * ms, (TapKey)(i % 2))))),
-            }, true);
+                var random = new DrillRandom(1);
+                long t = 0;
+                var taps = Enumerable.Range(0, (int)(10_000 / everyMs) - 1).Select(i =>
+                {
+                    if (i > 0)
+                        t += everyMs * ms + random.NextInt(-(int)everyMs / 5, (int)everyMs / 5) * ms;
+                    return new DrillTap(t, (TapKey)(i % 2));
+                }).ToArray();
+                return new DrillRun(spec, 8, new[] { new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, taps)) }, true);
+            }
 
             Assert.That(Plausibility.Check(speed(50)), Is.Empty, "20 a second: fast, human");
             Assert.That(Plausibility.Check(speed(25)), Does.Contain("inhuman-tap-rate"), "40 a second");
+        }
+
+        [Test]
+        public void TestSpeedBotIsFlagged()
+        {
+            // 290 taps in 10 s, evenly spaced with a little jitter: under 30 in any second, but not a person.
+            var spec = new SpeedTestDrill { Seconds = 10 };
+            var chart = spec.Generate();
+            var random = new DrillRandom(9);
+            var taps = Enumerable.Range(0, 290).Select(i => new DrillTap(i * 34_480 * 1000L + (i == 0 ? 0 : random.NextInt(0, 300) * 1000L), (TapKey)(i % 2))).ToArray();
+            var run = new DrillRun(spec, 8, new[] { new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, taps)) }, true);
+
+            var flags = Plausibility.Check(run);
+            Assert.That(flags, Does.Contain("inhuman-tap-rate"), "29 a second for 10 s");
+            Assert.That(flags, Does.Contain("too-even"));
+        }
+
+        [Test]
+        public void TestFastHumanSpeedTestPasses()
+        {
+            // 18 a second, with the unevenness of real mashing.
+            var spec = new SpeedTestDrill { Seconds = 10 };
+            var chart = spec.Generate();
+            var random = new DrillRandom(11);
+            long t = 0;
+            var taps = Enumerable.Range(0, 180).Select(i =>
+            {
+                if (i > 0)
+                    t += 55_000_000 + random.NextInt(-15_000, 15_000) * 1000L;
+                return new DrillTap(t, (TapKey)(i % 2));
+            }).ToArray();
+            var run = new DrillRun(spec, 8, new[] { new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, taps)) }, true);
+
+            Assert.That(Plausibility.Check(run), Is.Empty);
+        }
+
+        [Test]
+        public void TestChatterDoesntCountAsSpeed()
+        {
+            // 25 real taps in a second, each followed by a 3 ms bounce: 50 presses, but 25 taps.
+            var spec = new SpeedTestDrill { Seconds = 1 };
+            var chart = spec.Generate();
+            var taps = Enumerable.Range(0, 25).SelectMany(i => new[] { new DrillTap(i * 39 * ms, TapKey.Primary), new DrillTap(i * 39 * ms + 3 * ms, TapKey.Primary) });
+            var run = new DrillRun(spec, 8, new[] { new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, taps)) }, true);
+
+            Assert.That(Plausibility.Check(run), Does.Not.Contain("inhuman-tap-rate"));
         }
 
         [Test]

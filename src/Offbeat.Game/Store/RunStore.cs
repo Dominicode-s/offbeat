@@ -190,6 +190,20 @@ namespace Offbeat.Game.Store
             return command.ExecuteNonQuery();
         });
 
+        /// <summary>Marks a run to be checked against <paramref name="server"/>'s ranked drills once they can be listed.</summary>
+        public void MarkUnchecked(long id, string server) => database.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "UPDATE drill_runs SET ranked_server = $server, submission = 'unchecked' WHERE id = $id";
+            command.Parameters.AddWithValue("$server", server);
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery();
+        });
+
+        /// <summary>Runs still to be checked against <paramref name="server"/>'s ranked drills, oldest first.</summary>
+        public IReadOnlyList<StoredRun> Unchecked(string server) => !IsAvailable ? Array.Empty<StoredRun>()
+            : query("WHERE submission = 'unchecked' AND ranked_server = $server ORDER BY created_at, id", c => c.Parameters.AddWithValue("$server", server));
+
         /// <summary>Records how sending a run went: "pending", "ok", "flagged", "duplicate", or "error: …".</summary>
         public void SetSubmission(long id, string state) => database.Use(c =>
         {

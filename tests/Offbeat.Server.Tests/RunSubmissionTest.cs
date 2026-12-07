@@ -111,6 +111,10 @@ namespace Offbeat.Server.Tests
             Assert.That((await client.PostAsJsonAsync("/v1/runs", good with { Log = Convert.ToBase64String(new byte[] { 1, 2, 3 }) })).StatusCode,
                 Is.EqualTo(HttpStatusCode.BadRequest), "not a log");
 
+            var empty = new DrillRun(spec, 8, new[] { new DrillSetRun(0, spec.Generate(), DrillJudge.Replay(spec.Generate(), new HitWindows(8), Array.Empty<DrillTap>())) }, true);
+            Assert.That((await client.PostAsJsonAsync("/v1/runs", submission(id, empty) with { ClientVersion = "1.0.0" })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+                "nothing played");
+
             client.DefaultRequestHeaders.Authorization = null;
             Assert.That((await client.PostAsJsonAsync("/v1/runs", good)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
             Assert.That(await scalar(db, "SELECT count(*) FROM runs"), Is.Zero);
@@ -165,6 +169,8 @@ namespace Offbeat.Server.Tests
         /// <summary>A client signed in as a new player (made directly in the database).</summary>
         private static async Task<HttpClient> signedIn(ServerFactory server, TestDatabase db, long osuId = 1)
         {
+            // Start the server first: it migrates as it starts, and the player goes in its tables.
+            var client = server.CreateClient();
             string token = Guid.NewGuid().ToString("N");
             await using (var connection = new NpgsqlConnection(db.ConnectionString))
             {
@@ -179,7 +185,6 @@ namespace Offbeat.Server.Tests
                 await command.ExecuteNonQueryAsync();
             }
 
-            var client = server.CreateClient();
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             return client;
         }

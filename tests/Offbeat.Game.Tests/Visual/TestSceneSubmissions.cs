@@ -81,20 +81,20 @@ namespace Offbeat.Game.Tests.Visual
             StoredRun run = null!;
             show();
             AddUntilStep("signed in", () => account.State.Value == AccountState.SignedIn);
-            AddStep("list the ranked drills while online", () => submissions.RankedAsync().GetAwaiter().GetResult());
-            AddStep("go offline and finish", () =>
+            AddStep("offline from the start, finish", () =>
             {
                 server.Down = true;
                 submissions.Submit(run = save(FakeServer.RANKED), r => report = r);
             });
-            AddUntilStep("kept for later", () => report == "Couldn't reach the server; it'll be sent later.");
-            AddAssert("pending", () => runs.Submission(run.Id) == "pending");
+            AddUntilStep("kept to check later", () => runs.Submission(run.Id) == "unchecked");
+            AddStep("an unranked run too", () => submissions.Submit(save(FakeServer.RANKED with { Seed = 9 }), _ => { }));
             AddStep("back online", () =>
             {
                 server.Down = false;
                 submissions.RetryPending();
             });
-            AddUntilStep("sent", () => runs.Submission(run.Id) == "ok");
+            AddUntilStep("matched and sent", () => runs.Submission(run.Id) == "ok");
+            AddAssert("only the ranked one", () => server.Submitted == 1);
         }
 
         [Test]
