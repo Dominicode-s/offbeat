@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Text.Json.Nodes;
 using NUnit.Framework;
 using Offbeat.Core.Drills;
 
@@ -30,13 +32,26 @@ namespace Offbeat.Core.Tests.Drills
             var spec = (RhythmDrill)DrillJson.Deserialize("""{"kind":"rhythm","seed":3,"version":1,"bpm":150,"snaps":"Half, Sixth, Rest","beats":32}""");
             Assert.That(spec.Snaps, Is.EqualTo(RhythmSnaps.Half | RhythmSnaps.Sixth | RhythmSnaps.Rest));
 
-            var speed = (SpeedTestDrill)DrillJson.Deserialize("""{"kind":"speed-test","version":1,"seconds":null,"taps":50}""");
+            var speed = (SpeedTestDrill)DrillJson.Deserialize("""{"kind":"speed-test","version":1,"seed":0,"seconds":null,"taps":50}""");
             Assert.That(speed.Taps, Is.EqualTo(50));
         }
 
-        [TestCase("""{"kind":"stream","version":1,"bpm":1000}""", "Bpm")]
+        [TestCaseSource(typeof(DrillSpecTest), nameof(DrillSpecTest.Samples))]
+        public void TestEveryFieldIsRequired(DrillSpec spec)
+        {
+            var full = JsonNode.Parse(DrillJson.Serialize(spec))!.AsObject();
+
+            foreach (string field in full.Select(p => p.Key).Where(k => k != "kind").ToArray())
+            {
+                var partial = full.DeepClone().AsObject();
+                partial.Remove(field);
+                Assert.Throws<FormatException>(() => DrillJson.Deserialize(partial.ToJsonString()), $"without {field}");
+            }
+        }
+
+        [TestCase("""{"kind":"stream","version":1,"seed":0,"bpm":1000,"notes":64,"tapStyle":"Any"}""", "Bpm")]
         [TestCase("""{"kind":"stream","bpm":180}""", "version")]
-        [TestCase("""{"kind":"stream","version":2}""", "version")]
+        [TestCase("""{"kind":"stream","version":2,"seed":0,"bpm":180,"notes":64,"tapStyle":"Any"}""", "version 2")]
         [TestCase("""{"kind":"teleport"}""", "")]
         [TestCase("""{"bpm":180}""", "")]
         [TestCase("""{"kind":"stream","bmp":180}""", "bmp")]

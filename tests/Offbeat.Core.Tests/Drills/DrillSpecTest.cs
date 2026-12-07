@@ -25,6 +25,8 @@ namespace Offbeat.Core.Tests.Drills
             yield return new RhythmDrill { Seed = 1, Bpm = 140, Snaps = RhythmSnaps.Half | RhythmSnaps.Third | RhythmSnaps.Quarter | RhythmSnaps.Sixth | RhythmSnaps.Rest, Beats = 64 };
             yield return new GallopDrill { Seed = 1, Bpm = 190, Pattern = GallopPattern.CutStream, Beats = 32 };
             yield return new BpmLadderDrill { Seed = 1, StartBpm = 150, StepBpm = 10, NotesPerSet = 32, MaxSets = 8 };
+            yield return new GallopDrill { Seed = 1, Bpm = 175.5, Pattern = GallopPattern.Triple, Beats = 16 };
+            yield return new StreamDrill { Seed = 1, Bpm = 222, Notes = 33, TapStyle = TapStyle.Any };
         }
 
         [TestCaseSource(nameof(Samples))]
@@ -67,6 +69,8 @@ namespace Offbeat.Core.Tests.Drills
         [TestCase(6, "568232b2a45a2517")]
         [TestCase(7, "79a83d618bc9cfd3")]
         [TestCase(8, "c93dfce86fe5aa8e")]
+        [TestCase(9, "a762428caa0977ad")]
+        [TestCase(10, "85ec876bf5ff10be")]
         public void TestChartsArePinned(int sample, string expected)
         {
             var spec = Samples().ElementAt(sample);
@@ -176,7 +180,7 @@ namespace Offbeat.Core.Tests.Drills
             Assert.That(timed.TimeLimitNanos, Is.EqualTo(10_000 * ms));
             Assert.That(timed.TapTarget, Is.Null);
 
-            var counted = new SpeedTestDrill { Seconds = null, Taps = 100 }.Generate();
+            var counted = new SpeedTestDrill { Taps = 100 }.Generate();
             Assert.That(counted.TapTarget, Is.EqualTo(100));
             Assert.That(counted.TimeLimitNanos, Is.Null);
             Assert.That(counted.DurationNanos, Is.Zero);
@@ -250,7 +254,9 @@ namespace Offbeat.Core.Tests.Drills
             yield return new TestCaseData(new BurstDrill { BurstSize = 15, Bursts = 512 }, "Bursts");
             yield return new TestCaseData(new DeathstreamDrill { StartBpm = 400, EndBpm = 400, Seconds = 600 }, "Seconds");
             yield return new TestCaseData(new SpeedTestDrill { Seconds = 10, Taps = 100 }, "Seconds");
-            yield return new TestCaseData(new SpeedTestDrill { Seconds = null }, "Seconds");
+            yield return new TestCaseData(new SpeedTestDrill(), "Seconds");
+            yield return new TestCaseData(new DeathstreamDrill { StartBpm = 256, EndBpm = 256, Seconds = 240 }, "Seconds"); // 4097 notes
+            yield return new TestCaseData(new RhythmDrill { Snaps = RhythmSnaps.Quarter, Beats = 1024 }, "Beats"); // 4097 notes
             yield return new TestCaseData(new SpeedTestDrill { Seconds = 0 }, "Seconds");
             yield return new TestCaseData(new RhythmDrill { Snaps = RhythmSnaps.Rest }, "Snaps");
             yield return new TestCaseData(new RhythmDrill { Snaps = (RhythmSnaps)64 }, "Snaps");
@@ -268,13 +274,21 @@ namespace Offbeat.Core.Tests.Drills
         }
 
         [Test]
+        public void TestLargestChartsFit()
+        {
+            Assert.That(new RhythmDrill { Snaps = RhythmSnaps.Quarter, Beats = 1023 }.Generate().Notes, Has.Count.EqualTo(4093));
+            Assert.That(new DeathstreamDrill { StartBpm = 255, EndBpm = 255, Seconds = 240 }.Generate().Notes, Has.Count.EqualTo(4081));
+            Assert.That(new StreamDrill { Notes = DrillSpec.MAX_NOTES }.Generate().Notes, Has.Count.EqualTo(DrillSpec.MAX_NOTES));
+        }
+
+        [Test]
         public void TestDescriptions()
         {
             Assert.That(new StreamDrill { Bpm = 200, Notes = 256 }.Describe(), Is.EqualTo("Stream · 200 BPM · 256 notes · alternate"));
             Assert.That(new BurstDrill { Bpm = 180, Bursts = 32, BurstSize = 5, SizeVariation = 2, TapStyle = TapStyle.Any }.Describe(),
                 Is.EqualTo("Burst · 180 BPM · 32 × 5±2"));
             Assert.That(new DeathstreamDrill { StartBpm = 170, EndBpm = 190.5, Seconds = 60 }.Describe(), Is.EqualTo("Deathstream · 170→190.5 BPM · 60 s · alternate"));
-            Assert.That(new SpeedTestDrill { Seconds = null, Taps = 100 }.Describe(), Is.EqualTo("Speed test · 100 taps"));
+            Assert.That(new SpeedTestDrill { Taps = 100 }.Describe(), Is.EqualTo("Speed test · 100 taps"));
             Assert.That(new RhythmDrill { Bpm = 150, Beats = 64, Snaps = RhythmSnaps.Third | RhythmSnaps.Rest }.Describe(), Is.EqualTo("Rhythm · 150 BPM · 64 beats · 1/3, rests"));
             Assert.That(new GallopDrill { Pattern = GallopPattern.CutStream, Bpm = 180, Beats = 64 }.Describe(), Is.EqualTo("Cut stream · 180 BPM · 64 beats"));
         }

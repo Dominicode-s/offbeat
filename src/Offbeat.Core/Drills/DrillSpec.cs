@@ -57,11 +57,12 @@ namespace Offbeat.Core.Drills
         /// <summary>Ticks in a 1/4 note.</summary>
         public const int QUARTER = TICKS_PER_BEAT / 4;
 
-        /// <summary>The generator version this spec is for. Required in JSON, so a stored spec can never silently change meaning.</summary>
+        /// <summary>The generator version this spec is for. Every parameter is required in JSON (missing ones would otherwise be zero, not the defaults here), so a stored spec says exactly what it means.</summary>
         [JsonRequired]
         public int Version { get; init; } = CURRENT_VERSION;
 
         /// <summary>The seed for anything random in the drill. Drills with nothing random ignore it.</summary>
+        [JsonRequired]
         public ulong Seed { get; init; }
 
         /// <summary>A short description for lists and leaderboards, e.g. "Stream · 200 BPM · 256 notes".</summary>
@@ -138,6 +139,10 @@ namespace Offbeat.Core.Drills
 
             public void Add(long timeNanos, KeyRole key)
             {
+                // Validation should already stop this; a generator that gets past it is a bug, caught here.
+                if (notes.Count >= MAX_NOTES)
+                    throw new InvalidOperationException($"A chart can have at most {MAX_NOTES} notes.");
+
                 if (notes.Count > 0 && timeNanos <= notes[^1].TimeNanos)
                     throw new InvalidOperationException("Notes must be in strictly increasing time order.");
 

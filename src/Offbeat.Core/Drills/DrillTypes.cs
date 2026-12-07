@@ -1,13 +1,17 @@
 using System;
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace Offbeat.Core.Drills
 {
     /// <summary>Continuous 1/4 notes at a constant tempo.</summary>
     public sealed record StreamDrill : DrillSpec
     {
+        [JsonRequired]
         public double Bpm { get; init; } = 180;
+        [JsonRequired]
         public int Notes { get; init; } = 128;
+        [JsonRequired]
         public TapStyle TapStyle { get; init; } = TapStyle.Alternate;
 
         public override string Describe() => $"Stream · {FormatBpm(Bpm)} BPM · {Notes} notes{Style(TapStyle)}";
@@ -30,21 +34,27 @@ namespace Offbeat.Core.Drills
     /// <summary>Groups of 1/4 notes separated by rests.</summary>
     public sealed record BurstDrill : DrillSpec
     {
+        [JsonRequired]
         public double Bpm { get; init; } = 180;
 
         /// <summary>Notes per burst.</summary>
+        [JsonRequired]
         public int BurstSize { get; init; } = 5;
 
         /// <summary>Up to this many notes more or fewer per burst, chosen from the seed. 0 for every burst the same size.</summary>
+        [JsonRequired]
         public int SizeVariation { get; init; }
 
         /// <summary>1/4-note rests between bursts.</summary>
+        [JsonRequired]
         public int GapQuarters { get; init; } = 3;
 
         /// <summary>How many bursts.</summary>
+        [JsonRequired]
         public int Bursts { get; init; } = 32;
 
         /// <summary>Alternating bursts each start on the first key, as most players play them.</summary>
+        [JsonRequired]
         public TapStyle TapStyle { get; init; } = TapStyle.Alternate;
 
         public override string Describe() => $"Burst · {FormatBpm(Bpm)} BPM · {Bursts} × {BurstSize}"
@@ -85,9 +95,13 @@ namespace Offbeat.Core.Drills
     /// <summary>A long stream for stamina, its tempo moving steadily from <see cref="StartBpm"/> to <see cref="EndBpm"/>.</summary>
     public sealed record DeathstreamDrill : DrillSpec
     {
+        [JsonRequired]
         public double StartBpm { get; init; } = 170;
+        [JsonRequired]
         public double EndBpm { get; init; } = 190;
+        [JsonRequired]
         public int Seconds { get; init; } = 60;
+        [JsonRequired]
         public TapStyle TapStyle { get; init; } = TapStyle.Alternate;
 
         public override string Describe() => StartBpm == EndBpm
@@ -101,7 +115,8 @@ namespace Offbeat.Core.Drills
             CheckRange(Seconds, 5, 600, nameof(Seconds));
             CheckDefined(TapStyle, nameof(TapStyle));
 
-            if (Seconds * Math.Max(StartBpm, EndBpm) * 4 / 60 > MAX_NOTES)
+            // The end is inclusive: up to floor(seconds × quarters per second) + 1 notes.
+            if (Math.Floor(Seconds * Math.Max(StartBpm, EndBpm) / 15) + 1 > MAX_NOTES)
                 throw new ArgumentException($"At most {MAX_NOTES} notes: shorten it or slow it down.", nameof(Seconds));
         }
 
@@ -126,10 +141,12 @@ namespace Offbeat.Core.Drills
     /// <summary>Tap as fast as possible, for a time or a number of taps. No notes.</summary>
     public sealed record SpeedTestDrill : DrillSpec
     {
-        /// <summary>How long, if timed. Exactly one of this and <see cref="Taps"/> is set.</summary>
-        public int? Seconds { get; init; } = 10;
+        /// <summary>How long, if timed. Exactly one of this and <see cref="Taps"/> is set (in JSON both are present, one null).</summary>
+        [JsonRequired]
+        public int? Seconds { get; init; }
 
         /// <summary>How many taps, if counted.</summary>
+        [JsonRequired]
         public int? Taps { get; init; }
 
         public override string Describe() => Seconds is int s
@@ -161,8 +178,11 @@ namespace Offbeat.Core.Drills
     /// <summary>Single-tapping: one key, 1/2 or 1/4 notes.</summary>
     public sealed record SingleTapDrill : DrillSpec
     {
+        [JsonRequired]
         public double Bpm { get; init; } = 160;
+        [JsonRequired]
         public SingleTapSnap Snap { get; init; } = SingleTapSnap.Half;
+        [JsonRequired]
         public int Notes { get; init; } = 128;
 
         public override string Describe() => $"Single-tap · {FormatBpm(Bpm)} BPM · 1/{(Snap == SingleTapSnap.Half ? 2 : 4)} · {Notes} notes";
@@ -186,10 +206,13 @@ namespace Offbeat.Core.Drills
     /// <summary>A stream that checks alternation: every note expects the other key from the one before.</summary>
     public sealed record AlternateCheckDrill : DrillSpec
     {
+        [JsonRequired]
         public double Bpm { get; init; } = 160;
+        [JsonRequired]
         public int Notes { get; init; } = 128;
 
         /// <summary>Strict: a wrong-key tap breaks combo. Lenient: it's only counted.</summary>
+        [JsonRequired]
         public bool Strict { get; init; } = true;
 
         public override string Describe() => $"Alternate check · {FormatBpm(Bpm)} BPM · {Notes} notes · {(Strict ? "strict" : "lenient")}";
@@ -225,8 +248,11 @@ namespace Offbeat.Core.Drills
     /// <summary>Mixed snaps: each beat is a random choice of 1/2, 1/3, 1/4, 1/6 or a rest, from the seed.</summary>
     public sealed record RhythmDrill : DrillSpec
     {
+        [JsonRequired]
         public double Bpm { get; init; } = 150;
+        [JsonRequired]
         public RhythmSnaps Snaps { get; init; } = RhythmSnaps.Half | RhythmSnaps.Third | RhythmSnaps.Quarter;
+        [JsonRequired]
         public int Beats { get; init; } = 64;
 
         private static readonly (RhythmSnaps Snap, int Divisions)[] all =
@@ -250,7 +276,7 @@ namespace Offbeat.Core.Drills
                 throw new ArgumentException("Unknown snap.", nameof(Snaps));
             if ((Snaps & ~RhythmSnaps.Rest) == 0)
                 throw new ArgumentException("Choose at least one note value.", nameof(Snaps));
-            if ((long)Beats * maxDivisions() > MAX_NOTES)
+            if ((long)Beats * maxDivisions() + 1 > MAX_NOTES) // + the closing downbeat
                 throw new ArgumentException($"At most {MAX_NOTES} notes: use fewer beats.", nameof(Beats));
         }
 
@@ -316,8 +342,11 @@ namespace Offbeat.Core.Drills
     /// <summary>Gallops, triples and cut streams.</summary>
     public sealed record GallopDrill : DrillSpec
     {
+        [JsonRequired]
         public double Bpm { get; init; } = 180;
+        [JsonRequired]
         public GallopPattern Pattern { get; init; } = GallopPattern.Gallop;
+        [JsonRequired]
         public int Beats { get; init; } = 64;
 
         public override string Describe() => $"{Pattern switch
@@ -369,13 +398,23 @@ namespace Offbeat.Core.Drills
     /// Streams that get faster each set while the player's unstable rate stays under <see cref="MaxUnstableRate"/>. The
     /// runner decides whether there's a next set; each set is generated with <see cref="GenerateSet"/>.
     /// </summary>
+    /// <remarks>
+    /// Unlike the other drills, which notes were played depends on the player, so the spec alone can't regenerate a run:
+    /// a recorded run must also say how many sets were played and where each started.
+    /// </remarks>
     public sealed record BpmLadderDrill : DrillSpec
     {
+        [JsonRequired]
         public double StartBpm { get; init; } = 150;
+        [JsonRequired]
         public double StepBpm { get; init; } = 10;
+        [JsonRequired]
         public int NotesPerSet { get; init; } = 64;
+        [JsonRequired]
         public double MaxUnstableRate { get; init; } = 150;
+        [JsonRequired]
         public int MaxSets { get; init; } = 10;
+        [JsonRequired]
         public TapStyle TapStyle { get; init; } = TapStyle.Alternate;
 
         public override string Describe() =>
