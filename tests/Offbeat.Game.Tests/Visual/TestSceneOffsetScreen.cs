@@ -63,6 +63,26 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("running panel hidden", () => !text().Contains("Escape stops"));
         }
 
+        [Test]
+        public void TestShowResultsHidesSetup()
+        {
+            AddStep("show a finished test", () =>
+            {
+                var session = new OffsetTestSession(OffsetTestMode.Audio, 120);
+                for (int beat = 0; !session.IsComplete; beat++)
+                {
+                    long beatTime = 2_000_000_000L + beat * 500_000_000L;
+                    session.Add(beatTime + 20_000_000 + (beat % 3 - 1) * 1_000_000, beat, beatTime);
+                }
+
+                screen.ShowResults(session);
+            });
+            AddUntilStep("setup hidden", () => !text().Contains("| Start |"));
+            AddAssert("results shown", () => text().Contains("Test again"));
+            AddStep("test again", () => click("Test again"));
+            AddUntilStep("setup back", () => text().Contains("| Start |") && !text().Contains("Test again"));
+        }
+
         private void click(string label)
         {
             var target = screen.ChildrenOfType<SpriteText>().First(t => t.Text.ToString() == label);

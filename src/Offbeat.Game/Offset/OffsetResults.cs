@@ -41,6 +41,12 @@ namespace Offbeat.Game.Offset
         /// <summary>The value recommended for <paramref name="client"/>.</summary>
         public int RecommendedFor(OsuClient client) => OffsetRecommendation.For(client, session.Analysis.Stats.MeanNanos);
 
+        /// <summary>Whether the result can be used as an offset (see <see cref="OffsetRecommendation.IsReliable"/>).</summary>
+        public bool IsReliable { get; private set; }
+
+        /// <summary>The hit error graph (for tests).</summary>
+        public HitErrorGraph Graph { get; private set; } = null!;
+
         /// <summary>The notes shown under the result (for tests).</summary>
         public IReadOnlyList<string> Notes { get; private set; } = Array.Empty<string>();
 
@@ -50,15 +56,19 @@ namespace Offbeat.Game.Offset
             var analysis = session.Analysis;
             var stats = analysis.Stats;
             bool diagnostic = session.Mode != OffsetTestMode.Audio;
+            IsReliable = OffsetRecommendation.IsReliable(stats.MeanNanos, session.BeatIntervalNanos);
+            bool recommend = !diagnostic && IsReliable;
             int stable = RecommendedFor(OsuClient.Stable);
             int lazer = RecommendedFor(OsuClient.Lazer);
 
-            Notes = notes(analysis, diagnostic, stable).ToList();
+            Notes = notes(analysis, diagnostic, IsReliable).ToList();
 
-            var headline = new Stat(diagnostic ? $"{modeName(session.Mode)} latency (a diagnostic)" : "Set your osu! offset to", OffbeatFont.FIGURE)
+            var headline = new Stat(
+                diagnostic ? $"{modeName(session.Mode)} timing (a diagnostic)" : recommend ? "Set your osu! offset to" : "No reliable offset from this test",
+                OffbeatFont.FIGURE)
             {
-                Value = diagnostic ? signedMs(stats.MeanNanos) : $"{signed(stable)} ms",
-                Highlighted = !diagnostic,
+                Value = recommend ? $"{signed(stable)} ms" : signedMs(stats.MeanNanos),
+                Highlighted = recommend,
             };
 
             InternalChild = new FillFlowContainer
@@ -75,7 +85,7 @@ namespace Offbeat.Game.Offset
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Vertical,
                         Spacing = new osuTK.Vector2(0, 12),
-                        Alpha = diagnostic ? 0 : 1,
+                        Alpha = recommend ? 1 : 0,
                         Children = new Drawable[]
                         {
                             clientLine("osu! (stable)", "Options › Audio › Universal offset", stable),
@@ -91,15 +101,13 @@ namespace Offbeat.Game.Offset
                         {
                             new Stat("Mean error") { Value = $"{signedMs(stats.MeanNanos)} {(stats.MeanNanos >= 0 ? "late" : "early")}" },
                             new Stat("Median") { Value = signedMs(stats.MedianNanos) },
+                            new Stat("Standard deviation") { Value = (stats.StandardDeviationNanos / 1e6).ToString("0.0", invariant) + " ms" },
                             new Stat("Unstable rate") { Value = stats.UnstableRate.ToString("0", invariant) },
                             new Stat("Precision") { Value = "±" + (analysis.ConfidenceHalfWidthNanos / 1e6).ToString("0.0", invariant) + " ms" },
                             new Stat("Taps used") { Value = $"{analysis.Used.Count.ToString(invariant)} of {session.Counted.ToString(invariant)}" },
                         },
                     },
-                    new HitErrorGraph(new HitErrorHistogram(analysis.Used.Select(u => u.ErrorNanos), HitErrorGraph.BIN_WIDTH_NANOS, HitErrorGraph.BINS))
-                    {
-                        Width = 0.7f,
-                    },
+                    Graph = new HitErrorGraph(analysis.Used.Select(u => u.ErrorNanos).ToList()),
                     new TextFlowContainer(t =>
                     {
                         t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
@@ -114,7 +122,7 @@ namespace Offbeat.Game.Offset
             };
         }
 
-        private static IEnumerable<string> notes(OffsetAnalysis analysis, bool diagnostic, int stable)
+        private static IEnumerable<string> notes(OffsetAnalysis analysis, bool diagnostic, bool reliable)
         {
             if (diagnostic)
             {
@@ -128,14 +136,21 @@ namespace Offbeat.Game.Offset
                              + "Take a moment, then run it again.";
             }
 
-            if (Math.Abs(stable) >= large_offset_ms)
+            if (!reliable)
+            {
+                yield return "Your taps were so far from the clicks that the delay can't be told apart from a whole beat. Wireless (Bluetooth) "
+                             + "headphones often add this much; wired headphones or speakers will give a usable result. A slower tempo also helps.";
+            }
+            else if (Math.Abs(analysis.Stats.MeanNanos) >= large_offset_ms * 1e6)
             {
                 yield return "That's an unusually large offset. Wireless (Bluetooth) headphones often add this much delay; "
                              + "wired headphones or speakers will give a much smaller one.";
             }
 
-            if (!diagnostic)
+            if (!diagnostic && reliable)
             {
+                yield return "This assumes osu!'s default audio: experimental WASAPI off in lazer, audio compatibility mode off in stable. "
+                             + "If lazer suggests a different offset after a few plays, trust lazer and let us know.";
                 yield return "This is the universal (global) offset for all beatmaps. osu! (stable)'s per-beatmap local offset works the "
                              + "opposite way round; leave those at 0 unless a single map is off.";
                 yield return "Offsets change with your audio device: run the test again if you switch headphones or speakers.";

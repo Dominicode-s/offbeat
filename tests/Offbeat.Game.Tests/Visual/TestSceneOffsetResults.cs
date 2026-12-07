@@ -51,7 +51,7 @@ namespace Offbeat.Game.Tests.Visual
         public void TestLatePlayer()
         {
             show(play(OffsetTestMode.Audio, meanMs: 23, sdMs: 9));
-            AddAssert("stable: negative universal offset", () => results.RecommendedFor(OsuClient.Stable) is <= -21 and >= -25);
+            AddAssert("stable: negative universal offset, with osu!'s 15 ms correction", () => results.RecommendedFor(OsuClient.Stable) is <= -36 and >= -40);
             AddAssert("lazer: the same", () => results.RecommendedFor(OsuClient.Lazer) == results.RecommendedFor(OsuClient.Stable));
             AddAssert("explains local offset", () => results.Notes.Any(n => n.Contains("local offset")));
             AddAssert("not flagged unsettled", () => !results.Notes.Any(n => n.Contains("drifting")));
@@ -61,7 +61,7 @@ namespace Offbeat.Game.Tests.Visual
         [Test]
         public void TestEarlyPlayer()
         {
-            show(play(OffsetTestMode.Audio, meanMs: -15, sdMs: 12));
+            show(play(OffsetTestMode.Audio, meanMs: -35, sdMs: 12));
             AddAssert("positive offset", () => results.RecommendedFor(OsuClient.Stable) > 0);
         }
 
@@ -84,9 +84,27 @@ namespace Offbeat.Game.Tests.Visual
         [Test]
         public void TestHugeOffsetIsQuestioned()
         {
+            // 240 ms late at 120 BPM: nearly half a beat, so it could be a whole beat off. Not recommended.
             show(play(OffsetTestMode.Audio, meanMs: 240, sdMs: 10));
-            AddAssert("mentions wireless headphones", () => results.Notes.Any(n => n.Contains("Bluetooth")));
-            AddAssert("still recommends the measured value", () => results.RecommendedFor(OsuClient.Stable) is <= -235 and >= -245);
+            AddAssert("not reliable", () => !results.IsReliable);
+            AddAssert("explains", () => results.Notes.Any(n => n.Contains("Bluetooth")));
+        }
+
+        [Test]
+        public void TestLargeButReliableOffsetIsQuestioned()
+        {
+            show(play(OffsetTestMode.Audio, meanMs: 130, sdMs: 10));
+            AddAssert("reliable", () => results.IsReliable);
+            AddAssert("mentions wireless headphones", () => results.Notes.Any(n => n.Contains("unusually large")));
+        }
+
+        [Test]
+        public void TestGraphFitsTheTaps()
+        {
+            // +60 ms: outside a fixed ±50 ms graph. The range must grow so the taps are drawn, not dropped.
+            show(play(OffsetTestMode.Audio, meanMs: 60, sdMs: 8));
+            AddAssert("range covers them", () => results.Graph.HalfRangeNanos >= 80_000_000);
+            AddAssert("nothing off the edges", () => results.Graph.Histogram.LateOverflow + results.Graph.Histogram.EarlyOverflow == 0);
         }
     }
 }

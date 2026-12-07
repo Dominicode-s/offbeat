@@ -270,7 +270,7 @@ namespace Offbeat.Game.Screens
                 complete();
         }
 
-        private void complete()
+        private void complete(bool announce = true)
         {
             var finished = session!;
             metronome?.Stop();
@@ -292,9 +292,12 @@ namespace Offbeat.Game.Screens
                 },
             };
 
+            setup.FadeOut(TRANSITION_MS);
             running.FadeOut(TRANSITION_MS);
             results.FadeIn(TRANSITION_MS);
-            TestCompleted?.Invoke(finished);
+
+            if (announce)
+                TestCompleted?.Invoke(finished);
         }
 
         private void showSetup()
@@ -307,7 +310,7 @@ namespace Offbeat.Game.Screens
         public void ShowResults(OffsetTestSession finished)
         {
             session = finished;
-            complete();
+            complete(announce: false);
         }
 
         private void onMetronomeChanged(Metronome? replacement)
