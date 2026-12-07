@@ -50,7 +50,7 @@ namespace Offbeat.Core.Drills
         /// <summary>The result for a tap <paramref name="offsetNanos"/> from its note, or null if it's too far off to count.</summary>
         public HitResult? ResultFor(long offsetNanos)
         {
-            long distance = Math.Abs(offsetNanos);
+            long distance = offsetNanos == long.MinValue ? long.MaxValue : Math.Abs(offsetNanos);
 
             if (distance <= GreatNanos)
                 return HitResult.Great;

@@ -54,6 +54,16 @@ namespace Offbeat.Desktop.Tests.Audio
         }
 
         [Test]
+        public void TestStartUnmutesBeats()
+        {
+            using var metronome = Metronome.Create(string.Empty);
+            metronome.Volume = 0;
+            metronome.BeatVolume = 0;
+            metronome.Start(120, TimeSpan.FromMilliseconds(200));
+            Assert.That(metronome.BeatVolume, Is.EqualTo(1), "a drill muting the beats mustn't silence the next user");
+        }
+
+        [Test]
         public void TestLeadInIsInTheFuture()
         {
             using var metronome = Metronome.Create(string.Empty);

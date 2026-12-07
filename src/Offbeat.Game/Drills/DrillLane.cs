@@ -88,6 +88,11 @@ namespace Offbeat.Game.Drills
             for (int i = judge.Judgements.Count; i < chart.Notes.Count && used < pool_size; i++)
             {
                 var note = chart.Notes[i];
+
+                // Missed but not judged until the next tap: already off the lane, and mustn't use up the pool.
+                if (!judge.Windows.CanBeHit(nowNanos - note.TimeNanos))
+                    continue;
+
                 double aheadMs = (note.TimeNanos - nowNanos) / 1e6;
                 if (aheadMs > PREVIEW_MS)
                     break;

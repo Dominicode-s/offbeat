@@ -187,6 +187,20 @@ namespace Offbeat.Core.Tests.Drills
         }
 
         [Test]
+        public void TestHostileTapsAreRefusedNotCrashed()
+        {
+            var judge = new DrillJudge(stream(4), od5);
+            Assert.Throws<ArgumentException>(() => judge.Tap(new DrillTap(long.MinValue, TapKey.Primary)));
+            Assert.Throws<ArgumentException>(() => judge.Tap(new DrillTap(long.MaxValue, TapKey.Primary)));
+            Assert.Throws<ArgumentException>(() => judge.Tap(new DrillTap(0, (TapKey)7)));
+            Assert.That(judge.Taps, Is.Empty, "nothing recorded");
+
+            Assert.DoesNotThrow(() => judge.Tap(new DrillTap(-DrillJudge.MAX_ABS_TAP_NANOS, TapKey.Primary)));
+            Assert.DoesNotThrow(() => judge.Tap(new DrillTap(DrillJudge.MAX_ABS_TAP_NANOS, TapKey.Primary)));
+            Assert.That(od5.ResultFor(long.MinValue), Is.Null);
+        }
+
+        [Test]
         public void TestSnapshotCountsOverdueNotesWithoutJudgingThem()
         {
             var judge = new DrillJudge(stream(4, bpm: 120), od5); // 0, 125, 250, 375

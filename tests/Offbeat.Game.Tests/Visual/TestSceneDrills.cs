@@ -38,6 +38,18 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
+        public void TestLaneAfterAPause()
+        {
+            DrillLane lane = null!;
+            var chart = new StreamDrill { Bpm = 180, Notes = 512, TapStyle = TapStyle.Any }.Generate(); // 12 notes a second
+            var judge = new DrillJudge(chart, new HitWindows(8));
+
+            AddStep("show lane", () => Child = lane = new DrillLane { Anchor = Anchor.Centre, Origin = Anchor.Centre });
+            AddStep("six seconds without a tap", () => lane.Show(chart, judge, 6_000_000_000));
+            AddAssert("the next second still shows", () => lane.VisibleNotes >= 12);
+        }
+
+        [Test]
         public void TestErrorBar()
         {
             HitErrorBar bar = null!;

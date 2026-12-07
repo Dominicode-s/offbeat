@@ -196,14 +196,14 @@ namespace Offbeat.Game.Drills
 
         private void onInput(TimedInputEvent e)
         {
-            if (!playing || judge == null)
-                return;
-
-            if (e.Kind == InputKind.KeyDown && e.Code == vk_escape)
+            if (Run == null && e.Kind == InputKind.KeyDown && e.Code == vk_escape && (playing || sets.Count > 0))
             {
                 Stop();
                 return;
             }
+
+            if (!playing || judge == null)
+                return;
 
             if (Settings.Keys.Map(e) is not TapKey key)
                 return;
@@ -348,6 +348,7 @@ namespace Offbeat.Game.Drills
 
             playing = false;
             metronome?.Stop();
+            metronome?.BeatVolume = 1;
             Run = new DrillRun(Spec, Settings.OverallDifficulty, sets.ToArray(), completed);
             Finished?.Invoke(Run);
         }

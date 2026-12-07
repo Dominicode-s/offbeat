@@ -140,6 +140,10 @@ namespace Offbeat.Game.Screens
             if (problem != null)
             {
                 playing.Clear();
+
+                // From the results, the message is on the setup panel: go back to it so it's seen.
+                if (setup.Alpha < 1)
+                    showSetup();
                 message.Text = problem;
                 return problem;
             }

@@ -9,24 +9,37 @@ namespace Offbeat.Game.Drills
     /// </summary>
     public sealed class DrillClock
     {
-        private readonly Metronome metronome;
+        private readonly TryGetOrigin tryGetOrigin;
         private long lastTap = long.MinValue;
+        private long? lastOrigin;
+
+        internal delegate bool TryGetOrigin(out long origin);
 
         public DrillClock(Metronome metronome)
         {
-            this.metronome = metronome ?? throw new ArgumentNullException(nameof(metronome));
+            ArgumentNullException.ThrowIfNull(metronome);
+            tryGetOrigin = (out long origin) => metronome.TryGetBeatTime(DrillPlayer.COUNT_IN_BEATS, out origin);
+        }
+
+        /// <summary>For tests: the origin from somewhere other than a metronome.</summary>
+        internal DrillClock(TryGetOrigin tryGetOrigin)
+        {
+            this.tryGetOrigin = tryGetOrigin ?? throw new ArgumentNullException(nameof(tryGetOrigin));
         }
 
         /// <summary>The chart time of <paramref name="time"/> (<see cref="Core.Timing.Clock"/> nanoseconds).</summary>
-        /// <returns>False before the metronome's clock mapping is ready.</returns>
+        /// <remarks>
+        /// If the audio clock briefly can't say (it re-locks after an underrun or a glitch read), the last origin it gave is
+        /// used: it's within a fraction of a millisecond, and a tap is never dropped for it.
+        /// </remarks>
+        /// <returns>False only before the metronome's clock mapping has ever been ready.</returns>
         public bool TryGetChartTime(long time, out long chartTime)
         {
-            chartTime = 0;
-            if (!metronome.TryGetBeatTime(DrillPlayer.COUNT_IN_BEATS, out long origin))
-                return false;
+            if (tryGetOrigin(out long origin))
+                lastOrigin = origin;
 
-            chartTime = time - origin;
-            return true;
+            chartTime = lastOrigin is long o ? time - o : 0;
+            return lastOrigin != null;
         }
 
         /// <summary>

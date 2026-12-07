@@ -33,6 +33,12 @@ namespace Offbeat.Core.Drills
     /// </remarks>
     public sealed class DrillJudge
     {
+        /// <summary>
+        /// Taps further than this from the chart's start are refused: no drill is that long, and it keeps every subtraction
+        /// far from overflow, whatever a (possibly hostile) log contains.
+        /// </summary>
+        public const long MAX_ABS_TAP_NANOS = 24L * 60 * 60 * 1_000_000_000;
+
         private readonly List<Judgement> judgements = new List<Judgement>();
         private readonly List<DrillTap> taps = new List<DrillTap>();
         private readonly bool strictKeys;
@@ -63,9 +69,17 @@ namespace Offbeat.Core.Drills
 
         /// <summary>Judges a tap.</summary>
         /// <returns>The judgement it made, or null if it hit nothing.</returns>
-        /// <exception cref="ArgumentException">The tap is earlier than the one before: taps must come in time order.</exception>
+        /// <exception cref="ArgumentException">
+        /// The tap is earlier than the one before (taps must come in time order), its key isn't one of the two, or its time
+        /// is beyond <see cref="MAX_ABS_TAP_NANOS"/>.
+        /// </exception>
         public Judgement? Tap(DrillTap tap)
         {
+            if (tap.TimeNanos is < -MAX_ABS_TAP_NANOS or > MAX_ABS_TAP_NANOS)
+                throw new ArgumentException("Tap time out of range.", nameof(tap));
+            if (tap.Key is not (TapKey.Primary or TapKey.Secondary))
+                throw new ArgumentException("Unknown key.", nameof(tap));
+
             if (taps.Count > 0 && tap.TimeNanos < taps[^1].TimeNanos)
                 throw new ArgumentException("Taps must be in time order.", nameof(tap));
 
