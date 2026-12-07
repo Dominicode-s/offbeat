@@ -19,3 +19,7 @@ ALTER TABLE runs
     ADD COLUMN mean_error_ms double precision NOT NULL DEFAULT 0,
     ADD COLUMN max_combo integer NOT NULL DEFAULT 0,
     ADD COLUMN wrong_keys integer NOT NULL DEFAULT 0;
+
+-- A duplicate is the same player's same run on the same drill (matching the submission check).
+DROP INDEX runs_no_duplicates;
+CREATE UNIQUE INDEX runs_no_duplicates ON runs (user_id, drill_id, log_sha256);
