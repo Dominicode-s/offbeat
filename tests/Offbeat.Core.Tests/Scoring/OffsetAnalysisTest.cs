@@ -13,7 +13,7 @@ namespace Offbeat.Core.Tests.Scoring
     {
         private const long ms = 1_000_000;
 
-        private static long[] errorsOf(OffsetAnalysis a, bool kept) => (kept ? a.Kept : a.Outliers).Select(e => e.ErrorNanos).ToArray();
+        private static long[] errorsOf(OffsetAnalysis a, bool kept) => (kept ? a.Used : a.Outliers).Select(e => e.ErrorNanos).ToArray();
 
         [Test]
         public void TestOutliersByScaledMedianAbsoluteDeviation()
@@ -23,7 +23,7 @@ namespace Offbeat.Core.Tests.Scoring
             var analysis = OffsetAnalysis.Analyse(errors);
 
             Assert.That(errorsOf(analysis, kept: false), Is.EqualTo(new[] { -60 * ms }));
-            Assert.That(analysis.Kept, Has.Count.EqualTo(8), "59 ms is inside the cut");
+            Assert.That(analysis.Used, Has.Count.EqualTo(8), "59 ms is inside the cut");
             Assert.That(analysis.Outliers.Single().Index, Is.EqualTo(8), "outliers keep their position in the tap order");
         }
 
@@ -45,18 +45,18 @@ namespace Offbeat.Core.Tests.Scoring
             var analysis = OffsetAnalysis.Analyse(errors);
 
             Assert.That(errorsOf(analysis, kept: false), Is.EqualTo(new[] { 90 * ms }));
-            Assert.That(analysis.Kept, Has.Count.EqualTo(12), "taps within a few ms are not rejected");
+            Assert.That(analysis.Used, Has.Count.EqualTo(12), "taps within a few ms are not rejected");
         }
 
         [Test]
-        public void TestUnstableRateIncludesEveryTapLikeOsu()
+        public void TestStrayTapsDontInflateUnstableRate()
         {
-            long[] errors = { -10 * ms, -10 * ms, 0, 0, 0, 10 * ms, 10 * ms, -200 * ms };
-            var analysis = OffsetAnalysis.Analyse(errors);
+            // A stray tap 200 ms off would be a miss in osu!, which osu! leaves out of UR too.
+            long[] steady = { -10 * ms, -10 * ms, 0, 0, 0, 10 * ms, 10 * ms };
+            long[] withStray = steady.Append(-200 * ms).ToArray();
 
-            Assert.That(analysis.Outliers, Has.Count.EqualTo(1));
-            Assert.That(analysis.AllStats.Count, Is.EqualTo(8));
-            Assert.That(analysis.AllStats.UnstableRate, Is.GreaterThan(analysis.Stats.UnstableRate), "the stray counts towards UR, as in osu!");
+            Assert.That(OffsetAnalysis.Analyse(withStray).Outliers, Has.Count.EqualTo(1));
+            Assert.That(OffsetAnalysis.Analyse(withStray).Stats.UnstableRate, Is.EqualTo(OffsetAnalysis.Analyse(steady).Stats.UnstableRate));
         }
 
         [Test]
@@ -113,18 +113,48 @@ namespace Offbeat.Core.Tests.Scoring
             Assert.That(analysis.ConfidenceHalfWidthNanos, Is.LessThan(2 * ms));
             Assert.That(analysis.Settled, Is.False);
             Assert.That(analysis.ShouldStop, Is.False);
-            Assert.That(analysis.HalvesDifferenceNanos, Is.EqualTo(10 * ms).Within(1));
+            Assert.That(analysis.HalvesDifferenceNanos, Is.GreaterThan(4 * ms), "still unsettled after setting aside what it can");
         }
 
         [Test]
         public void TestTwoClustersAreNotTreatedAsOutliers()
         {
-            // Taps alternating ±40 ms: MAD is 0, and the cut would reject half the taps. That's not "the odd stray tap".
+            // Taps alternating ±40 ms: MAD is 40 ms, so the scaled cut (~237 ms) keeps both clusters.
             long[] errors = Enumerable.Range(0, 60).Select(i => (i % 2 == 0 ? 40 : -40) * ms).ToArray();
             var analysis = OffsetAnalysis.Analyse(errors);
 
             Assert.That(analysis.Outliers, Is.Empty);
             Assert.That(analysis.Stats.MeanNanos, Is.Zero);
+        }
+
+        [Test]
+        public void TestSettlingInIsSetAside()
+        {
+            // The first 12 taps at +10 ms while settling, then steady at 0 ms ± 4: the offset must come from the steady part.
+            // (With little jitter the settling taps would be outliers instead, with the same effect on the mean.)
+            long[] errors = Enumerable.Range(0, 80).Select(i => (i < 12 ? 10 : 0) * ms + (i % 5 - 2) * 2 * ms).ToArray();
+            var analysis = OffsetAnalysis.Analyse(errors);
+
+            double untrimmedBias = errors.Average(e => (double)e); // 1.5 ms
+
+            Assert.That(analysis.Outliers, Is.Empty);
+            Assert.That(analysis.Settled, Is.True);
+            Assert.That(analysis.SettlingIn, Is.Not.Empty, "early taps set aside");
+            Assert.That(analysis.Stats.MeanNanos, Is.LessThan(untrimmedBias), "less biased than averaging everything");
+            // What remains is below what a two-sample check can detect at this jitter: about a millisecond.
+            Assert.That(analysis.Stats.MeanNanos, Is.EqualTo(0).Within(1.2 * ms));
+            Assert.That(analysis.ShouldStop, Is.True);
+        }
+
+        [Test]
+        public void TestStationaryPlayerKeepsEveryTap()
+        {
+            var random = new Random(17);
+            long[] errors = Enumerable.Range(0, 100).Select(_ => (long)(normal(random) * 8 * ms)).ToArray();
+            var analysis = OffsetAnalysis.Analyse(errors);
+
+            Assert.That(analysis.Settled, Is.True);
+            Assert.That(analysis.SettlingIn, Is.Empty);
         }
 
         [Test]
@@ -137,6 +167,7 @@ namespace Offbeat.Core.Tests.Scoring
         [TestCase("steady-late")]
         [TestCase("noisy-early")]
         [TestCase("heavy-tails")]
+        [TestCase("settling-in")]
         public void TestGoldenLogs(string name)
         {
             string dir = Path.Combine(TestContext.CurrentContext.TestDirectory, "TestData", "Offset");
@@ -153,12 +184,13 @@ namespace Offbeat.Core.Tests.Scoring
 
             Assert.Multiple(() =>
             {
-                Assert.That(analysis.Kept, Has.Count.EqualTo(expected.GetProperty("count").GetInt32()));
+                Assert.That(analysis.Used, Has.Count.EqualTo(expected.GetProperty("count").GetInt32()));
+                Assert.That(analysis.SettlingIn, Has.Count.EqualTo(expected.GetProperty("settlingIn").GetInt32()));
                 Assert.That(analysis.Outliers, Has.Count.EqualTo(expected.GetProperty("outliers").GetInt32()));
                 Assert.That(analysis.Stats.MeanNanos, Is.EqualTo(expected.GetProperty("meanNanos").GetDouble()).Within(1));
                 Assert.That(analysis.Stats.MedianNanos, Is.EqualTo(expected.GetProperty("medianNanos").GetDouble()).Within(1));
                 Assert.That(analysis.Stats.StandardDeviationNanos, Is.EqualTo(expected.GetProperty("populationSdNanos").GetDouble()).Within(1));
-                Assert.That(analysis.AllStats.UnstableRate, Is.EqualTo(expected.GetProperty("allUnstableRate").GetDouble()).Within(1e-5));
+                Assert.That(analysis.Stats.UnstableRate, Is.EqualTo(expected.GetProperty("unstableRate").GetDouble()).Within(1e-5));
                 Assert.That(analysis.ConfidenceHalfWidthNanos, Is.EqualTo(expected.GetProperty("halfWidthNanos").GetDouble()).Within(1));
                 Assert.That(analysis.Settled, Is.EqualTo(expected.GetProperty("settled").GetBoolean()));
             });
@@ -189,6 +221,14 @@ namespace Offbeat.Core.Tests.Scoring
             Assert.That(histogram.Total, Is.EqualTo(errors.Length));
             Assert.That(histogram.BinCentre(2), Is.Zero);
             Assert.That(histogram.BinCentre(0), Is.EqualTo(-10 * ms));
+        }
+
+        [Test]
+        public void TestHistogramHandlesExtremeValues()
+        {
+            var histogram = new HitErrorHistogram(new[] { long.MinValue, long.MaxValue, long.MaxValue - 1 }, ms, 5);
+            Assert.That(histogram.EarlyOverflow, Is.EqualTo(1));
+            Assert.That(histogram.LateOverflow, Is.EqualTo(2));
         }
 
         [Test]

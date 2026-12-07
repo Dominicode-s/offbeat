@@ -10,12 +10,12 @@ namespace Offbeat.Core.Scoring
         /// <summary>Taps discarded at the start while the player settles in.</summary>
         public int WarmUpTaps { get; init; } = 8;
 
-        /// <summary>Kept taps (after outlier rejection) needed before the test may stop.</summary>
+        /// <summary>Taps used for the offset (after outliers and any settling-in taps are set aside) needed before the test may stop.</summary>
         public int MinTaps { get; init; } = 48;
 
         /// <summary>
-        /// The test stops at this many counted taps (outliers included, so the test's length is bounded) however noisy
-        /// or unsettled they are.
+        /// The test stops at this many counted taps (everything after the fixed warm-up, so the test's length is bounded)
+        /// however noisy or unsettled they are.
         /// </summary>
         public int MaxTaps { get; init; } = 128;
 
@@ -26,12 +26,6 @@ namespace Offbeat.Core.Scoring
         /// </summary>
         public double OutlierMads { get; init; } = 4;
 
-        /// <summary>
-        /// If more than this fraction of taps would be rejected, the MAD isn't describing the data (e.g. two clusters of taps)
-        /// and nothing is rejected: outliers are meant to be the odd stray tap.
-        /// </summary>
-        public double MaxOutlierFraction { get; init; } = 0.2;
-
         /// <summary>Lower bound for the scaled MAD, so heavily tied data can't make the outlier cut collapse to nothing.</summary>
         public long MinMadNanos { get; init; } = 1_000_000;
 
@@ -39,17 +33,26 @@ namespace Offbeat.Core.Scoring
         public long TargetHalfWidthNanos { get; init; } = 2_000_000;
 
         /// <summary>
-        /// The test may only stop early if the means of the first and second halves of the kept taps agree within this:
-        /// otherwise the player is still settling and the mean would be biased by the start.
+        /// Settling in: the first and second halves of the taps used must agree within this many standard errors of their
+        /// difference (sd × √(1/n₁ + 1/n₂)), a two-sample check that scales with how consistent the player is. If they don't,
+        /// the earliest taps are set aside (an adaptive warm-up) until they do, so a player who took a while to settle isn't
+        /// averaged with how they started.
         /// </summary>
-        public long MaxHalvesDifferenceNanos { get; init; } = 4_000_000;
+        public double SettleZ { get; init; } = 2;
+
+        /// <summary>Halves within this of each other always count as agreeing (so very consistent players aren't held to sub-ms).</summary>
+        public long MinHalvesToleranceNanos { get; init; } = 1_000_000;
+
+        /// <summary>Granularity of the adaptive warm-up: taps are set aside in steps of this many.</summary>
+        public int SettleStep { get; init; } = 4;
 
         public static readonly OffsetTestRules DEFAULT = new OffsetTestRules();
 
         /// <exception cref="ArgumentException">The rules contradict each other.</exception>
         public void Validate()
         {
-            if (WarmUpTaps < 0 || MinTaps < 2 || MaxTaps < MinTaps || OutlierMads <= 0 || MaxOutlierFraction is < 0 or >= 1 || MinMadNanos <= 0 || TargetHalfWidthNanos <= 0 || MaxHalvesDifferenceNanos <= 0)
+            if (WarmUpTaps < 0 || MinTaps < 4 || MaxTaps < MinTaps || OutlierMads <= 0 || MinMadNanos <= 0 || TargetHalfWidthNanos <= 0
+                || SettleZ <= 0 || MinHalvesToleranceNanos < 0 || SettleStep < 1)
                 throw new ArgumentException("Inconsistent offset test rules.");
         }
     }
@@ -58,22 +61,22 @@ namespace Offbeat.Core.Scoring
     public readonly record struct IndexedError(int Index, long ErrorNanos);
 
     /// <summary>The result of analysing an offset test's counted taps.</summary>
-    /// <param name="Kept">Taps used for the offset (outliers removed), in tap order.</param>
-    /// <param name="Outliers">Taps rejected as outliers.</param>
-    /// <param name="Stats">Statistics of the kept taps: the offset comes from these.</param>
-    /// <param name="AllStats">
-    /// Statistics of every counted tap. Its unstable rate is the one to show: osu! doesn't drop any hits when it computes
-    /// UR, so this is comparable with what the player sees in the game.
+    /// <param name="Used">Taps the offset comes from, in tap order: not outliers, and after any settling-in taps.</param>
+    /// <param name="SettlingIn">Early taps set aside because the player was still settling in.</param>
+    /// <param name="Outliers">Taps rejected as outliers (stray taps).</param>
+    /// <param name="Stats">
+    /// Statistics of <paramref name="Used"/>: the offset, and the unstable rate to show. Stray taps would be misses in osu!,
+    /// which osu! leaves out of UR too, so this is comparable with what the player sees in the game.
     /// </param>
-    /// <param name="ConfidenceHalfWidthNanos">Half-width of the 95% confidence interval of the kept mean (infinite with fewer than two).</param>
-    /// <param name="HalvesDifferenceNanos">First-half mean minus second-half mean of the kept taps (0 with fewer than four).</param>
+    /// <param name="ConfidenceHalfWidthNanos">Half-width of the 95% confidence interval of the mean (infinite with fewer than two).</param>
+    /// <param name="HalvesDifferenceNanos">First-half mean minus second-half mean of the taps used (0 with fewer than four).</param>
     /// <param name="ShouldStop">Whether the test has enough data to stop, per the rules.</param>
-    /// <param name="Settled">Whether the two halves agree: if the test stopped at the tap cap without settling, say so.</param>
+    /// <param name="Settled">Whether the taps used agree between halves. If the test stopped at the tap cap without settling, say so.</param>
     public sealed record OffsetAnalysis(
-        IReadOnlyList<IndexedError> Kept,
+        IReadOnlyList<IndexedError> Used,
+        IReadOnlyList<IndexedError> SettlingIn,
         IReadOnlyList<IndexedError> Outliers,
         HitErrorStats Stats,
-        HitErrorStats AllStats,
         double ConfidenceHalfWidthNanos,
         double HalvesDifferenceNanos,
         bool ShouldStop,
@@ -86,8 +89,8 @@ namespace Offbeat.Core.Scoring
         public const double MAD_TO_SD = 1.4826;
 
         /// <summary>
-        /// Analyses counted hit errors (warm-up already removed), in tap order: rejects outliers, computes statistics,
-        /// the mean's 95% confidence interval, whether the player has settled, and whether the test can stop.
+        /// Analyses counted hit errors (fixed warm-up already removed), in tap order: rejects stray taps, sets aside
+        /// settling-in taps, computes statistics and the mean's 95% confidence interval, and decides whether the test can stop.
         /// </summary>
         public static OffsetAnalysis Analyse(IReadOnlyList<long> errors, OffsetTestRules? rules = null)
         {
@@ -95,16 +98,14 @@ namespace Offbeat.Core.Scoring
             rules ??= OffsetTestRules.DEFAULT;
             rules.Validate();
 
+            var none = Array.Empty<IndexedError>();
             if (errors.Count == 0)
-            {
-                return new OffsetAnalysis(Array.Empty<IndexedError>(), Array.Empty<IndexedError>(), default, default,
-                    double.PositiveInfinity, 0, ShouldStop: false, Settled: false);
-            }
+                return new OffsetAnalysis(none, none, none, default, double.PositiveInfinity, 0, ShouldStop: false, Settled: false);
 
+            // Stray taps.
             double median = Median(errors);
             double mad = medianOf(errors.Select(e => Math.Abs(e - median)).ToArray());
-            double scale = Math.Max(mad * MAD_TO_SD, rules.MinMadNanos);
-            double cut = rules.OutlierMads * scale;
+            double cut = rules.OutlierMads * Math.Max(mad * MAD_TO_SD, rules.MinMadNanos);
 
             var kept = new List<IndexedError>(errors.Count);
             var outliers = new List<IndexedError>();
@@ -118,28 +119,32 @@ namespace Offbeat.Core.Scoring
                     kept.Add(tap);
             }
 
-            if (outliers.Count > rules.MaxOutlierFraction * errors.Count)
+            // Settling in: drop the earliest kept taps, a few at a time, until the halves of what's left agree, while enough
+            // taps remain. If no amount does, use everything and report the test unsettled.
+            int skip = 0;
+            bool settled = false;
+            for (int k = 0; kept.Count - k >= Math.Min(rules.MinTaps, kept.Count) && kept.Count - k >= 4; k += rules.SettleStep)
             {
-                kept = errors.Select((e, i) => new IndexedError(i, e)).ToList();
-                outliers.Clear();
+                if (halvesAgree(kept, k, rules))
+                {
+                    skip = k;
+                    settled = true;
+                    break;
+                }
             }
 
-            var keptErrors = kept.Select(k => k.ErrorNanos).ToList();
-            var stats = HitErrorStats.From(keptErrors);
-            double halfWidth = keptErrors.Count < 2 ? double.PositiveInfinity : Z95 * sampleStandardDeviation(keptErrors, stats.MeanNanos) / Math.Sqrt(keptErrors.Count);
+            var used = kept.Skip(skip).ToList();
+            var settlingIn = kept.Take(skip).ToList();
+            var usedErrors = used.Select(u => u.ErrorNanos).ToList();
 
-            double halves = 0;
-            if (keptErrors.Count >= 4)
-            {
-                int mid = keptErrors.Count / 2;
-                halves = keptErrors.Take(mid).Average(e => (double)e) - keptErrors.Skip(mid).Average(e => (double)e);
-            }
+            var stats = HitErrorStats.From(usedErrors);
+            double halfWidth = usedErrors.Count < 2 ? double.PositiveInfinity : Z95 * sampleStandardDeviation(usedErrors, stats.MeanNanos) / Math.Sqrt(usedErrors.Count);
+            double halves = halvesDifference(kept, skip);
 
-            bool settled = keptErrors.Count >= 4 && Math.Abs(halves) <= rules.MaxHalvesDifferenceNanos;
             bool shouldStop = errors.Count >= rules.MaxTaps
-                              || (keptErrors.Count >= rules.MinTaps && halfWidth < rules.TargetHalfWidthNanos && settled);
+                              || (usedErrors.Count >= rules.MinTaps && halfWidth < rules.TargetHalfWidthNanos && settled);
 
-            return new OffsetAnalysis(kept, outliers, stats, HitErrorStats.From(errors.ToList()), halfWidth, halves, shouldStop, settled);
+            return new OffsetAnalysis(used, settlingIn, outliers, stats, halfWidth, halves, shouldStop, settled);
         }
 
         public static double Median(IReadOnlyList<long> values)
@@ -151,6 +156,45 @@ namespace Offbeat.Core.Scoring
             var sorted = values.OrderBy(v => v).ToArray();
             int mid = sorted.Length / 2;
             return sorted.Length % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + (double)sorted[mid]) / 2;
+        }
+
+        /// <summary>Whether the two halves of <paramref name="taps"/> from <paramref name="from"/> on agree, per the rules.</summary>
+        private static bool halvesAgree(List<IndexedError> taps, int from, OffsetTestRules rules)
+        {
+            int count = taps.Count - from;
+            if (count < 4)
+                return false;
+
+            double mean = 0;
+            for (int i = from; i < taps.Count; i++)
+                mean += taps[i].ErrorNanos;
+            mean /= count;
+
+            double squares = 0;
+            for (int i = from; i < taps.Count; i++)
+                squares += (taps[i].ErrorNanos - mean) * (taps[i].ErrorNanos - mean);
+            double sd = Math.Sqrt(squares / (count - 1));
+
+            int first = count / 2, second = count - first;
+            double tolerance = Math.Max(rules.SettleZ * sd * Math.Sqrt(1.0 / first + 1.0 / second), rules.MinHalvesToleranceNanos);
+            return Math.Abs(halvesDifference(taps, from)) <= tolerance;
+        }
+
+        /// <summary>Mean of the first half minus mean of the second half of <paramref name="taps"/> from <paramref name="from"/> on.</summary>
+        private static double halvesDifference(List<IndexedError> taps, int from)
+        {
+            int count = taps.Count - from;
+            if (count < 4)
+                return 0;
+
+            int mid = from + count / 2;
+            double first = 0, second = 0;
+            for (int i = from; i < mid; i++)
+                first += taps[i].ErrorNanos;
+            for (int i = mid; i < taps.Count; i++)
+                second += taps[i].ErrorNanos;
+
+            return first / (mid - from) - second / (taps.Count - mid);
         }
 
         private static double medianOf(double[] values)

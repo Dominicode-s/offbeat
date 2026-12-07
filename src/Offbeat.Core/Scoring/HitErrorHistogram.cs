@@ -33,8 +33,13 @@ namespace Offbeat.Core.Scoring
 
             foreach (long e in errors)
             {
+                // Anything beyond the outermost bins overflows anyway; clamping first keeps the arithmetic below in range
+                // for any long (Math.Abs(long.MinValue) would throw, and huge values would wrap).
+                long limit = (bins / 2 + 1) * binWidthNanos;
+                long clamped = Math.Clamp(e, -limit, limit);
+
                 // Round to the nearest bin centre (half-way values away from zero), in exact integer arithmetic.
-                long offset = (Math.Abs(e) + binWidthNanos / 2) / binWidthNanos * Math.Sign(e);
+                long offset = (Math.Abs(clamped) + binWidthNanos / 2) / binWidthNanos * Math.Sign(clamped);
                 long index = offset + centre;
 
                 if (index < 0)

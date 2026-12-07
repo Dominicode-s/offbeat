@@ -4,7 +4,9 @@
 #   pwsh tools/golden-offset.ps1
 #
 # Rules (keep in step with OffsetTestRules): outliers are taps more than 4 scaled MADs (MAD x 1.4826, at least 1 ms)
-# from the median, unless that would reject more than 20% of taps; stats of kept taps; UR from all taps (population sd x 10, in ms); 95% CI half-width
+# from the median; then the earliest kept taps are set aside 4 at a time until the halves of the rest agree within
+# max(2 x sd x sqrt(1/n1 + 1/n2), 1 ms)
+# (keeping at least 48, or all if fewer); stats and UR (population sd x 10, in ms) of the taps used; UR from all taps (population sd x 10, in ms); 95% CI half-width
 # 1.96 x sample sd / sqrt(n) of kept taps; stop index = first count at which the stopping rule holds.
 
 $ErrorActionPreference = 'Stop'
@@ -22,18 +24,25 @@ function Analyse([long[]]$e) {
     $mad = Median ($e | ForEach-Object { [Math]::Abs($_ - $med) })
     $cut = 4 * [Math]::Max($mad * 1.4826, 1000000)
     $kept = @($e | Where-Object { [Math]::Abs($_ - $med) -le $cut })
-    if (($e.Count - $kept.Count) -gt 0.2 * $e.Count) { $kept = @($e) }
+    function Halves($t) { $n = $t.Count; if ($n -lt 4) { return 0.0 }; $m = [Math]::Floor($n / 2); ($t[0..($m - 1)] | Measure-Object -Average).Average - ($t[$m..($n - 1)] | Measure-Object -Average).Average }
+    $skip = 0; $settled = $false
+    for ($s = 0; ($kept.Count - $s) -ge [Math]::Min(48, $kept.Count) -and ($kept.Count - $s) -ge 4; $s += 4) {
+        $rest = @($kept[$s..($kept.Count - 1)]); $n = $rest.Count
+        $rm = ($rest | Measure-Object -Average).Average
+        $rsd = [Math]::Sqrt((($rest | ForEach-Object { ($_ - $rm) * ($_ - $rm) } | Measure-Object -Sum).Sum) / ($n - 1))
+        $h1 = [Math]::Floor($n / 2); $h2 = $n - $h1
+        $tol = [Math]::Max(2 * $rsd * [Math]::Sqrt(1.0 / $h1 + 1.0 / $h2), 1000000)
+        if ([Math]::Abs((Halves $rest)) -le $tol) { $skip = $s; $settled = $true; break }
+    }
+    $kept = @($kept[$skip..($kept.Count - 1)])
     $k = $kept.Count
     $mean = ($kept | Measure-Object -Average).Average
     $ss = ($kept | ForEach-Object { ($_ - $mean) * ($_ - $mean) } | Measure-Object -Sum).Sum
-    $allMean = ($e | Measure-Object -Average).Average
-    $allSs = ($e | ForEach-Object { ($_ - $allMean) * ($_ - $allMean) } | Measure-Object -Sum).Sum
+
     $hw = if ($k -ge 2) { 1.96 * [Math]::Sqrt($ss / ($k - 1)) / [Math]::Sqrt($k) } else { [double]::PositiveInfinity }
-    $halves = 0.0
-    if ($k -ge 4) { $mid = [Math]::Floor($k / 2); $halves = ($kept[0..($mid - 1)] | Measure-Object -Average).Average - ($kept[$mid..($k - 1)] | Measure-Object -Average).Average }
-    $settled = $k -ge 4 -and [Math]::Abs($halves) -le 4000000
+
     $stop = $e.Count -ge 128 -or ($k -ge 48 -and $hw -lt 2000000 -and $settled)
-    [pscustomobject]@{ Kept = $k; Outliers = $e.Count - $k; Mean = $mean; Median = (Median $kept); Sd = [Math]::Sqrt($ss / $k); AllUr = [Math]::Sqrt($allSs / $e.Count) / 1e5; HalfWidth = $hw; Stop = $stop; Settled = $settled }
+    [pscustomobject]@{ Kept = $k; Skipped = $skip; Outliers = $e.Count - $k - $skip; Mean = $mean; Median = (Median $kept); Sd = [Math]::Sqrt($ss / $k); Ur = [Math]::Sqrt($ss / $k) / 1e5; HalfWidth = $hw; Stop = $stop; Settled = $settled }
 }
 
 function New-Log([string]$name, [int]$seed, [scriptblock]$draw, [int]$n, [double[]]$strayMs) {
@@ -50,13 +59,13 @@ function New-Log([string]$name, [int]$seed, [scriptblock]$draw, [int]$n, [double
     [IO.File]::WriteAllText((Join-Path $dir "$name.csv"), $csv)
 
     $exp = [ordered]@{
-        count = $a.Kept; outliers = $a.Outliers
+        count = $a.Kept; settlingIn = $a.Skipped; outliers = $a.Outliers
         meanNanos = [Math]::Round($a.Mean, 3); medianNanos = $a.Median; populationSdNanos = [Math]::Round($a.Sd, 3)
-        allUnstableRate = [Math]::Round($a.AllUr, 6); halfWidthNanos = [Math]::Round($a.HalfWidth, 3)
+        unstableRate = [Math]::Round($a.Ur, 6); halfWidthNanos = [Math]::Round($a.HalfWidth, 3)
         settled = $a.Settled; stopAtCount = $stopAt
     }
     [IO.File]::WriteAllText((Join-Path $dir "$name.expected.json"), ($exp | ConvertTo-Json) + "`n")
-    "{0}: n={1} kept={2} mean={3:0.000} ms UR(all)={4:0.00} stop at {5}" -f $name, $vals.Count, $a.Kept, ($a.Mean / 1e6), $a.AllUr, $stopAt
+    "{0}: n={1} used={2} settling={3} mean={4:0.000} ms UR={5:0.00} stop at {6}" -f $name, $vals.Count, $a.Kept, $a.Skipped, ($a.Mean / 1e6), $a.Ur, $stopAt
 }
 
 function Normal($r, [double]$mean, [double]$sd) {
@@ -68,5 +77,7 @@ function Normal($r, [double]$mean, [double]$sd) {
 New-Log 'steady-late' 11 { param($r) Normal $r 12.0 9.0 } 64 @(-180.0, 95.0, 140.0)
 # A noisy player who taps early; the test runs to the cap.
 New-Log 'noisy-early' 23 { param($r) Normal $r -7.5 22.0 } 126 @(240.0, -230.0)
+# Settling in: the first 24 taps drift from +12 ms towards +2 ms, then steady at +2 ms.
+New-Log 'settling-in' 51 { param($r) $script:i++; if ($script:i -le 24) { Normal $r (12.0 - 10.0 * $script:i / 24) 4.0 } else { Normal $r 2.0 4.0 } } 100 @()
 # Moderately heavy tails (90% sd 12 ms, 10% sd 35 ms): raw MAD x 4 would trim genuine taps here, scaled MAD keeps them.
 New-Log 'heavy-tails' 37 { param($r) if ($r.NextDouble() -lt 0.1) { Normal $r 3.0 35.0 } else { Normal $r 3.0 12.0 } } 100 @(-210.0)
