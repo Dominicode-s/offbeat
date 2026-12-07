@@ -118,6 +118,9 @@ namespace Offbeat.Game.Drills
         {
             SpeedTestDrill => $"{s.TapsPerSecond.ToString("0.00", invariant)} taps/s",
             BpmLadderDrill => s.TopBpm > 0 ? $"{s.TopBpm.ToString("0.#", invariant)} BPM" : "No set cleared",
+
+            // Ranked with wrong keys as misses, so that's the number that matters (plain accuracy is in the stats).
+            AlternateCheckDrill { Strict: false } => percent(s.KeyedAccuracy),
             _ => percent(s.Accuracy),
         };
 
@@ -164,6 +167,8 @@ namespace Offbeat.Game.Drills
 
             if (spec is BpmLadderDrill)
                 row.Add(stat("Accuracy", percent(s.Accuracy)));
+            if (spec is AlternateCheckDrill { Strict: false })
+                row.Add(stat("Accuracy, ignoring keys", percent(s.Accuracy)));
 
             row.Add(stat("Unstable rate", s.UnstableRate.ToString("0", invariant)));
             row.Add(stat("Mean error", signedMs(s.MeanErrorMs)));

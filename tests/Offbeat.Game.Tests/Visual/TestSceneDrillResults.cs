@@ -79,6 +79,19 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
+        public void TestLenientAlternateHeadlineCountsWrongKeys()
+        {
+            show(() =>
+            {
+                var spec = new AlternateCheckDrill { Bpm = 150, Notes = 16, Strict = false };
+                var chart = spec.Generate();
+                var taps = chart.Notes.Select(n => new DrillTap(n.TimeNanos, TapKey.Primary)); // single-tapped
+                return new DrillRun(spec, 8, new[] { new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, taps)) }, true);
+            });
+            AddAssert("half, not 100%", () => results.Headline == "50.00%");
+        }
+
+        [Test]
         public void TestStopped()
         {
             show(() => stream(i => i < 30 ? 0 : null, completed: false));
