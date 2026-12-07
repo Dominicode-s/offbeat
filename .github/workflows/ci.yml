@@ -17,40 +17,39 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Install Ebitengine dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libc6-dev libgl1-mesa-dev libxcursor-dev libxi-dev \
-            libxinerama-dev libxrandr-dev libxxf86vm-dev libasound2-dev pkg-config
       - run: go vet ./...
       - run: go test ./...
 
   lint:
+    name: Lint (${{ matrix.goos }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows is what ships; linux covers the server.
+        goos: [windows, linux]
     runs-on: ubuntu-latest
     env:
-      # Lint the Windows build: that is what ships, and it needs no cgo headers.
-      GOOS: windows
+      GOOS: ${{ matrix.goos }}
       CGO_ENABLED: "0"
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@v8
+      - uses: golangci/golangci-lint-action@v9
         with:
-          version: latest
+          version: v2.15.0
 
   build-windows:
     name: Build offbeat.exe
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Cross-compile
@@ -58,11 +57,13 @@ jobs:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: "0"
+          # On pull requests github.sha is a temporary merge commit; stamp the PR head instead.
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           go build -trimpath \
-            -ldflags "-H=windowsgui -X github.com/Dominicode-s/offbeat/internal/buildinfo.Commit=${GITHUB_SHA}" \
+            -ldflags "-H=windowsgui -X github.com/Dominicode-s/offbeat/internal/buildinfo.Commit=${COMMIT}" \
             -o dist/offbeat.exe ./cmd/offbeat
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: offbeat-windows-amd64
           path: dist/offbeat.exe
