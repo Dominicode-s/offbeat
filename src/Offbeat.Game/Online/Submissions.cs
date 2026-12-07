@@ -84,6 +84,19 @@ namespace Offbeat.Game.Online
             }
         }
 
+        /// <summary>A ranked drill the player chose to play (from the leaderboards), for the Drills screen to pick up.</summary>
+        public RankedDrillInfo? PlayRequest { get; private set; }
+
+        public void RequestPlay(RankedDrillInfo drill) => PlayRequest = drill ?? throw new ArgumentNullException(nameof(drill));
+
+        /// <summary>Takes the play request, if there is one.</summary>
+        public RankedDrillInfo? TakePlayRequest()
+        {
+            var request = PlayRequest;
+            PlayRequest = null;
+            return request;
+        }
+
         /// <summary>The ranked drill a run was, if it was exactly one (spec, seed and OD).</summary>
         public static RankedDrillInfo? Match(IEnumerable<RankedDrillInfo> drills, DrillSpec spec, double od) =>
             drills.FirstOrDefault(d => d.OverallDifficulty == od && d.TryReadSpec() is DrillSpec s && s == spec);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Screens;
 using osu.Framework.Allocation;
@@ -82,6 +83,14 @@ namespace Offbeat.Game.Shell
         {
             destinations.Add(create);
             Rail.Add(title);
+        }
+
+        /// <summary>Goes to the destination called <paramref name="title"/>, if there is one.</summary>
+        public void NavigateTo(string title)
+        {
+            int index = Rail.Items.ToList().FindIndex(i => string.Equals(i.Title, title, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0)
+                Navigate(index);
         }
 
         public void Navigate(int index)

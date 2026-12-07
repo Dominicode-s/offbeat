@@ -65,6 +65,12 @@ namespace Offbeat.Game.Screens
         private long offsetNanos;
         private readonly osu.Framework.Bindables.Bindable<AudioDeviceIdentity?> output = new osu.Framework.Bindables.Bindable<AudioDeviceIdentity?>();
         private Choice<double> od = null!;
+        private SpriteText rankedNote = null!;
+
+        /// <summary>The ranked drill being set up, if the player came from a leaderboard: played exactly (seed and OD).</summary>
+        public Online.RankedDrillInfo? Ranked { get; private set; }
+
+        private DrillSpec? rankedSpec;
         private Choice<bool> metronome = null!, hitSounds = null!;
         private SpriteText keys = null!, message = null!, offsetNote = null!;
 
@@ -92,6 +98,7 @@ namespace Offbeat.Game.Screens
                         Children = new Drawable[]
                         {
                             editor = new DrillEditor(),
+                            rankedNote = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
                             labelled("Overall difficulty (OD)", od = new Choice<double>(new[] { (5.0, "5"), (6.0, "6"), (7.0, "7"), (8.0, "8"), (9.0, "9"), (10.0, "10") }, 8)),
                             new FillFlowContainer
                             {
@@ -124,6 +131,18 @@ namespace Offbeat.Game.Screens
 
             showOffset();
             useOffset.Changed += _ => showOffset();
+
+            // Changing anything turns a ranked drill into a practice run.
+            editor.Changed += spec =>
+            {
+                if (rankedSpec != null && spec != rankedSpec with { Seed = 0 })
+                    clearRanked();
+            };
+            od.Changed += value =>
+            {
+                if (Ranked != null && value != Ranked.OverallDifficulty)
+                    clearRanked();
+            };
             if (outputMonitor != null)
             {
                 output.BindTo(outputMonitor.Current);
@@ -131,6 +150,46 @@ namespace Offbeat.Game.Screens
             }
             keys.Text = $"Tap with {currentKeys().Describe()} or the mouse buttons.";
             showRecent();
+        }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+
+            if (submissions?.TakePlayRequest() is Online.RankedDrillInfo request)
+                PlayRanked(request);
+        }
+
+        /// <summary>Sets up a ranked drill exactly as the leaderboard has it.</summary>
+        public void PlayRanked(Online.RankedDrillInfo drill)
+        {
+            ArgumentNullException.ThrowIfNull(drill);
+
+            if (drill.TryReadSpec() is not DrillSpec spec)
+            {
+                message.Text = "This version of Offbeat can't play that drill. Update it.";
+                return;
+            }
+
+            editor.Load(spec);
+            od.Current = drill.OverallDifficulty;
+            if (od.Current != drill.OverallDifficulty)
+            {
+                message.Text = $"That drill is ranked at OD {drill.OverallDifficulty.ToString(CultureInfo.InvariantCulture)}, which this version can't set.";
+                return;
+            }
+
+            Ranked = drill;
+            rankedSpec = spec;
+            rankedNote.Text = $"Ranked: {drill.Title}, at OD {drill.OverallDifficulty.ToString(CultureInfo.InvariantCulture)}. "
+                              + "Change anything and it becomes a practice run.";
+        }
+
+        private void clearRanked()
+        {
+            Ranked = null;
+            rankedSpec = null;
+            rankedNote.Text = string.Empty;
         }
 
         /// <summary>The library (for tests).</summary>
@@ -209,7 +268,8 @@ namespace Offbeat.Game.Screens
                 return editor.Problem;
             }
 
-            var spec = editor.Spec with { Seed = (ulong)Random.Shared.NextInt64() };
+            // A ranked drill keeps its seed (everyone plays the same notes); anything else gets a fresh one.
+            var spec = rankedSpec ?? editor.Spec with { Seed = (ulong)Random.Shared.NextInt64() };
             var player = new DrillPlayer(spec, new DrillSettings(od.Current, metronome.Current, hitSounds.Current, currentKeys(), offsetNanos));
             playing.Child = player;
 
