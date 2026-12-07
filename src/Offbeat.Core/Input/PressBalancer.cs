@@ -15,9 +15,10 @@ namespace Offbeat.Core.Input
     /// </remarks>
     public sealed class PressBalancer
     {
-        // Identity → virtual key of every press passed to the consumer and not yet released.
-        private readonly Dictionary<(nint Device, int Key), (ushort Vk, TimedInputEvent Press)> down = new Dictionary<(nint, int), (ushort, TimedInputEvent)>();
+        // Identity → the press passed to the consumer and not yet released, and whether the last check found it up.
+        private readonly Dictionary<(nint Device, int Key), (TimedInputEvent Press, bool SuspectedUp)> down = new Dictionary<(nint, int), (TimedInputEvent, bool)>();
         private readonly List<(nint, int)> stale = new List<(nint, int)>();
+        private readonly List<(nint, int)> suspect = new List<(nint, int)>();
 
         /// <summary>Number of presses currently awaiting their release.</summary>
         public int Held => down.Count;
@@ -30,7 +31,7 @@ namespace Offbeat.Core.Input
                 if (!foreground)
                     return false;
 
-                down[e.Identity] = (e.VirtualKey, e);
+                down[e.Identity] = (e, false);
                 return true;
             }
 
@@ -38,29 +39,58 @@ namespace Offbeat.Core.Input
         }
 
         /// <summary>
-        /// Ends presses whose release was lost (the consumer saw the press, but <paramref name="isPhysicallyDown"/>
-        /// says the key is now up), appending a <see cref="TimedInputCaveats.SyntheticRelease"/> for each to
-        /// <paramref name="releases"/>.
+        /// Ends presses whose release was lost, appending a <see cref="TimedInputCaveats.SyntheticRelease"/> for each
+        /// to <paramref name="releases"/>.
         /// </summary>
+        /// <param name="isKeyHeld">For keys: whether the key is still held (see <see cref="KeyRepeatFilter.IsHeld"/>).</param>
+        /// <param name="isPhysicallyDown">For mouse buttons: the physical button state by virtual key.</param>
+        /// <param name="now">Timestamp for the synthetic releases.</param>
+        /// <param name="releases">Receives the synthetic releases.</param>
+        /// <remarks>
+        /// Buttons don't auto-repeat, so a button must read up on two consecutive checks before its release counts
+        /// as lost; a real release still in flight during the first check arrives before the second.
+        /// </remarks>
         /// <returns>How many releases were added.</returns>
-        public int ReleaseLost(Func<ushort, bool> isPhysicallyDown, long now, List<TimedInputEvent> releases)
+        public int ReleaseLost(Func<(nint Device, int Key), bool> isKeyHeld, Func<ushort, bool> isPhysicallyDown, long now, List<TimedInputEvent> releases)
         {
+            ArgumentNullException.ThrowIfNull(isKeyHeld);
             ArgumentNullException.ThrowIfNull(isPhysicallyDown);
             ArgumentNullException.ThrowIfNull(releases);
             stale.Clear();
+            suspect.Clear();
 
-            foreach (var (identity, (vk, press)) in down)
+            foreach (var (identity, (press, suspectedUp)) in down)
             {
-                if (isPhysicallyDown(vk))
-                    continue;
+                bool held = press.IsKey ? isKeyHeld(identity) : isPhysicallyDown(press.VirtualKey);
 
-                stale.Add(identity);
-                var kind = press.IsKey ? InputKind.KeyUp : InputKind.ButtonUp;
-                releases.Add(press with { Time = now, Kind = kind, Caveats = TimedInputCaveats.SyntheticRelease });
+                if (held)
+                {
+                    if (suspectedUp)
+                        suspect.Add(identity); // clear the suspicion below
+                    continue;
+                }
+
+                if (press.IsKey || suspectedUp)
+                {
+                    stale.Add(identity);
+                    var kind = press.IsKey ? InputKind.KeyUp : InputKind.ButtonUp;
+                    releases.Add(press with { Time = now, Kind = kind, Caveats = TimedInputCaveats.SyntheticRelease });
+                }
+                else
+                {
+                    suspect.Add(identity);
+                }
             }
 
             foreach (var identity in stale)
                 down.Remove(identity);
+
+            // Toggle suspicion: newly suspected buttons become suspected; held ones that were suspected are cleared.
+            foreach (var identity in suspect)
+            {
+                var (press, suspectedUp) = down[identity];
+                down[identity] = (press, !suspectedUp);
+            }
 
             return stale.Count;
         }

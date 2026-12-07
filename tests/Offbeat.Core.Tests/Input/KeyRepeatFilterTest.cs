@@ -69,19 +69,60 @@ namespace Offbeat.Core.Tests.Input
             Assert.That(filter.ShouldPass(down), Is.True);
         }
 
+        private static TimedInputEvent keyAt(InputKind kind, ushort vk, ushort sc, long time) => new TimedInputEvent(time, 1, kind, vk, sc);
+
+        private const long quiet = KeyRepeatFilter.QUIET_NANOS;
+
         [Test]
         public void TestForgetReleasedUnsticksLostReleases()
         {
-            // Z held, then released on the lock screen: Raw Input never sees the release.
+            // Z and X pressed; Z is then released on the lock screen, so Raw Input never sees the release.
             var filter = new KeyRepeatFilter();
-            filter.ShouldPass(key(InputKind.KeyDown, vk_z, sc_z));
-            filter.ShouldPass(key(InputKind.KeyDown, vk_x, sc_x));
+            filter.ShouldPass(keyAt(InputKind.KeyDown, vk_z, sc_z, 0));
+            filter.ShouldPass(keyAt(InputKind.KeyDown, vk_x, sc_x, 0));
 
             // X is still physically held, Z isn't.
-            Assert.That(filter.ForgetReleased(vk => vk == vk_x), Is.EqualTo(1));
+            Assert.That(filter.ForgetReleased(vk => vk == vk_x, now: quiet), Is.EqualTo(1));
 
-            Assert.That(filter.ShouldPass(key(InputKind.KeyDown, vk_z, sc_z)), Is.True, "next real Z press isn't swallowed as a repeat");
-            Assert.That(filter.ShouldPass(key(InputKind.KeyDown, vk_x, sc_x)), Is.False, "X is still held");
+            Assert.That(filter.ShouldPass(keyAt(InputKind.KeyDown, vk_z, sc_z, quiet)), Is.True, "next real Z press isn't swallowed as a repeat");
+            Assert.That(filter.ShouldPass(keyAt(InputKind.KeyDown, vk_x, sc_x, quiet)), Is.False, "X is still held");
+        }
+
+        [Test]
+        public void TestRecentlyActiveKeysAreNeverForgotten()
+        {
+            // Keys whose physical state reads wrong (e.g. numpad with NumLock on): GetAsyncKeyState says "up"
+            // while the key is really held. Within the quiet period that must not count as a release.
+            var filter = new KeyRepeatFilter();
+            filter.ShouldPass(keyAt(InputKind.KeyDown, vk_z, sc_z, 0));
+
+            Assert.That(filter.ForgetReleased(_ => false, now: quiet - 1), Is.Zero, "a quick tap in progress");
+
+            // Held long enough to auto-repeat: every repeat refreshes it.
+            Assert.That(filter.ShouldPass(keyAt(InputKind.KeyDown, vk_z, sc_z, quiet - 1)), Is.False, "repeat");
+            Assert.That(filter.ForgetReleased(_ => false, now: quiet + 100), Is.Zero, "still repeating");
+            Assert.That(filter.ShouldPass(keyAt(InputKind.KeyDown, vk_z, sc_z, quiet + 200)), Is.False, "still a repeat, not a phantom press");
+        }
+
+        [Test]
+        public void TestKeysWithoutVirtualKeyAreNeverForgotten()
+        {
+            var filter = new KeyRepeatFilter();
+            filter.ShouldPass(keyAt(InputKind.KeyDown, 0, sc_z, 0));
+            Assert.That(filter.ForgetReleased(_ => false, now: quiet * 10), Is.Zero);
+        }
+
+        [Test]
+        public void TestIsHeld()
+        {
+            var filter = new KeyRepeatFilter();
+            var down = keyAt(InputKind.KeyDown, vk_z, sc_z, 0);
+            filter.ShouldPass(down);
+
+            Assert.That(filter.IsHeld(down.Identity, _ => false, quiet - 1), Is.True, "recent");
+            Assert.That(filter.IsHeld(down.Identity, _ => true, quiet * 2), Is.True, "physically down");
+            Assert.That(filter.IsHeld(down.Identity, _ => false, quiet * 2), Is.False, "quiet and physically up");
+            Assert.That(filter.IsHeld((99, 99), _ => true, 0), Is.False, "unknown key");
         }
 
         [Test]

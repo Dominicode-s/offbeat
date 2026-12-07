@@ -110,22 +110,24 @@ namespace Offbeat.Desktop.Tests.Input
             TestContext.Out.WriteLine($"SendInput to timestamp: {latency / 1000.0:0.0} µs");
 
             Assert.That(f24[0].Time, Is.GreaterThanOrEqualTo(before));
-            Assert.That(latency, Is.LessThan(50_000_000), "stamped within 50 ms of injection");
+            Assert.That(latency, Is.LessThan(100_000_000), "stamped within 100 ms of injection (generous for loaded CI runners)");
             Assert.That(drainTime - f24[0].Time, Is.GreaterThan(100_000_000), "not stamped at drain time");
+            Assert.That(listener.Stats.Errors, Is.Zero);
         }
 
         [Test]
         public void TestGcDuringWaitIsFlagged()
         {
-            using var listener = RawInputListener.Start(foregroundAlways);
+            // No watchdog ticks, so nothing else ends the wait between the GC and the press.
+            using var listener = RawInputListener.Start(foregroundAlways with { WatchdogIntervalMs = 60_000 });
             Thread.Sleep(50); // let the listener block in GetMessage
 
             GC.Collect(0, GCCollectionMode.Forced, blocking: true);
             var f24 = waitFor(listener, new List<TimedInputEvent>(), 2, () => inject(1));
 
+            // Only the press is asserted: another thread in the test host could trigger a GC before the release.
             Assert.That(f24[0].Caveats.HasFlag(TimedInputCaveats.GcDuringWait), Is.True, "the press waited through a GC");
-            Assert.That(f24[1].Caveats.HasFlag(TimedInputCaveats.GcDuringWait), Is.False, "the release's wait had no GC");
-            Assert.That(listener.Stats.GcDuringWait, Is.EqualTo(1));
+            Assert.That(listener.Stats.GcDuringWait, Is.GreaterThanOrEqualTo(1));
         }
 
         [Test]

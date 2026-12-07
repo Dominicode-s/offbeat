@@ -10,6 +10,8 @@ namespace Offbeat.Desktop.Input
         public const uint WM_TIMER = 0x0113;
         public const uint WM_APP = 0x8000;
 
+        public const uint QS_RAWINPUT = 0x0400;
+
         public const uint RID_INPUT = 0x10000003;
         public const uint RIM_TYPEMOUSE = 0;
         public const uint RIM_TYPEKEYBOARD = 1;
@@ -107,6 +109,10 @@ namespace Offbeat.Desktop.Input
 
         [LibraryImport("user32.dll")]
         public static partial nint GetForegroundWindow();
+
+        /// <summary>High word: message types currently in the queue.</summary>
+        [LibraryImport("user32.dll")]
+        public static partial uint GetQueueStatus(uint flags);
 
         /// <summary>Physical key or mouse button state (mouse buttons are physical, regardless of a left/right swap).</summary>
         [LibraryImport("user32.dll")]

@@ -82,6 +82,7 @@ namespace Offbeat.Core.Input
     /// <param name="RegistrationsRestored">Times something else in the process took over the input registration and it was taken back.</param>
     /// <param name="GcDuringWait">Events flagged <see cref="TimedInputCaveats.GcDuringWait"/>.</param>
     /// <param name="SyntheticReleases">Releases inserted because the real one was lost.</param>
+    /// <param name="Errors">Unexpected errors in the input source (only the first is logged).</param>
     public readonly record struct TimedInputStats(
         long Received,
         long Queued,
@@ -90,5 +91,6 @@ namespace Offbeat.Core.Input
         long Background,
         long RegistrationsRestored,
         long GcDuringWait,
-        long SyntheticReleases);
+        long SyntheticReleases,
+        long Errors);
 }

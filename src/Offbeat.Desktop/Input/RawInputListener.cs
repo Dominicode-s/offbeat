@@ -25,6 +25,9 @@ namespace Offbeat.Desktop.Input
         /// <summary>Receives diagnostic messages (called from the listener thread).</summary>
         public Action<string>? Log { get; init; }
 
+        /// <summary>Test seam: how often the registration and held keys are checked.</summary>
+        internal uint WatchdogIntervalMs { get; init; } = 500;
+
         /// <summary>Test seam: replaces the "is Offbeat in the foreground" check.</summary>
         internal Func<bool>? IsForegroundOverride { get; init; }
     }
@@ -38,7 +41,7 @@ namespace Offbeat.Desktop.Input
     /// Raw Input registration is per process and per device type: whoever registers last receives the
     /// input. SDL (used by osu-framework) must therefore not register its own keyboard or mouse raw input:
     /// see <c>Program.Main</c>. As a safety net, a watchdog checks the registration every
-    /// <see cref="watchdog_interval_ms"/> and takes it back if something else has claimed it, counting
+    /// <see cref="RawInputOptions.WatchdogIntervalMs"/> (500 ms) and takes it back if something else has claimed it, counting
     /// each occurrence in <see cref="TimedInputStats.RegistrationsRestored"/>.
     /// </para>
     /// <para>
@@ -57,7 +60,6 @@ namespace Offbeat.Desktop.Input
     {
         private const uint wm_stop = Native.WM_APP + 1;
         private const nuint watchdog_timer_id = 1;
-        private const uint watchdog_interval_ms = 500;
 
         private static int classCounter;
 
@@ -78,15 +80,17 @@ namespace Offbeat.Desktop.Input
 
         private Exception? startupError;
         private nint hwnd; // set and cleared by the listener thread; read by Dispose
-        private bool loggedLoopError;
+        private readonly Func<(nint Device, int Key), bool> isKeyHeld;
+        private long tickNow;
 
         // Written only by the listener thread; read from anywhere through Stats.
-        private long received, queued, repeats, background, restored, gcDuringWait, syntheticReleases;
+        private long received, queued, repeats, background, restored, gcDuringWait, syntheticReleases, errors;
 
         private RawInputListener(RawInputOptions options)
         {
             this.options = options;
             ring = new SpscRing<TimedInputEvent>(options.BufferSize);
+            isKeyHeld = identity => repeatFilter.IsHeld(identity, is_physically_down, tickNow);
             thread = new Thread(run)
             {
                 Name = "Offbeat raw input",
@@ -127,7 +131,8 @@ namespace Offbeat.Desktop.Input
             Interlocked.Read(ref background),
             Interlocked.Read(ref restored),
             Interlocked.Read(ref gcDuringWait),
-            Interlocked.Read(ref syntheticReleases));
+            Interlocked.Read(ref syntheticReleases),
+            Interlocked.Read(ref errors));
 
         public void Dispose()
         {
@@ -175,7 +180,7 @@ namespace Offbeat.Desktop.Input
                     registration = devices(Native.RIDEV_INPUTSINK, window);
                     register();
 
-                    if (Native.SetTimer(window, watchdog_timer_id, watchdog_interval_ms, 0) == 0)
+                    if (Native.SetTimer(window, watchdog_timer_id, options.WatchdogIntervalMs, 0) == 0)
                         throw Native.LastError("SetTimer");
                 }
                 catch (Exception e)
@@ -216,12 +221,18 @@ namespace Offbeat.Desktop.Input
             byte* buffer = stackalloc byte[64];
             Span<TimedInputEvent> parsed = stackalloc TimedInputEvent[RawInputParser.MAX_EVENTS];
 
+            // Total GC pause time as of the previous stamp. Covers both the wait and the handling of the previous
+            // message: a GC during handling also delays the stamp of input queued meanwhile.
+            long gcMark = GC.GetTotalPauseDuration().Ticks;
+
             while (true)
             {
-                long gcPauseBefore = GC.GetTotalPauseDuration().Ticks;
                 int result = Native.GetMessageW(out var msg, 0, 0, 0);
                 // Stamp first, before any other work.
                 long now = Clock.Now;
+                long gcNow = GC.GetTotalPauseDuration().Ticks;
+                bool gcDuringWait = gcNow != gcMark;
+                gcMark = gcNow;
 
                 if (result <= 0)
                     return; // WM_QUIT or error
@@ -231,7 +242,6 @@ namespace Offbeat.Desktop.Input
                     switch (msg.Message)
                     {
                         case Native.WM_INPUT:
-                            bool gcDuringWait = GC.GetTotalPauseDuration().Ticks != gcPauseBefore;
                             handleInput(msg.LParam, now, gcDuringWait, buffer, parsed);
                             break;
 
@@ -245,12 +255,9 @@ namespace Offbeat.Desktop.Input
                 }
                 catch (Exception e)
                 {
-                    // An unhandled exception on this thread would take the whole app down. Log once and carry on.
-                    if (!loggedLoopError)
-                    {
-                        loggedLoopError = true;
-                        log($"Raw input listener error (further errors are not logged): {e}");
-                    }
+                    // An unhandled exception on this thread would take the whole app down. Count it, log the first, carry on.
+                    if (Interlocked.Increment(ref errors) == 1)
+                        log($"Raw input listener error (further errors are only counted): {e}");
                 }
 
                 // For WM_INPUT, DefWindowProc lets the system clean up the raw input data.
@@ -304,19 +311,24 @@ namespace Offbeat.Desktop.Input
             Interlocked.Increment(ref queued);
             if ((e.Caveats & TimedInputCaveats.GcDuringWait) != 0)
                 Interlocked.Increment(ref gcDuringWait);
+            if ((e.Caveats & TimedInputCaveats.SyntheticRelease) != 0)
+                Interlocked.Increment(ref syntheticReleases);
         }
 
         private void watchdogTick(long now)
         {
-            // Releases lost to the secure desktop (lock screen, UAC) or unplugged devices.
-            repeatFilter.ForgetReleased(is_physically_down);
-
-            synthetic.Clear();
-            if (balancer.ReleaseLost(is_physically_down, now, synthetic) > 0)
+            // WM_TIMER is only delivered when no other messages are queued, but raw input can arrive in between.
+            // If any is pending, a release may be in flight: reconcile on a later tick instead.
+            if ((Native.GetQueueStatus(Native.QS_RAWINPUT) >> 16) == 0)
             {
+                // Releases lost to the secure desktop (lock screen, UAC) or unplugged devices.
+                tickNow = now;
+                synthetic.Clear();
+                balancer.ReleaseLost(isKeyHeld, is_physically_down, now, synthetic);
+                repeatFilter.ForgetReleased(is_physically_down, now);
+
                 foreach (var e in synthetic)
                     push(e);
-                Interlocked.Add(ref syntheticReleases, synthetic.Count);
             }
 
             checkRegistration();
