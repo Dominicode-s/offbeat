@@ -48,6 +48,7 @@ namespace Offbeat.Game.Screens
 
         private FillFlowContainer setup = null!;
         private Container running = null!;
+        private Container results = null!;
         private Choice<OffsetTestMode> mode = null!;
         private SpriteText modeDescription = null!, tempo = null!, status = null!, setupMessage = null!;
         private Box progressFill = null!;
@@ -63,6 +64,9 @@ namespace Offbeat.Game.Screens
 
         /// <summary>The last completed session (for the results screen).</summary>
         public OffsetTestSession? Completed { get; private set; }
+
+        /// <summary>The results view of the last completed test, while shown.</summary>
+        public OffsetResults? Results { get; private set; }
 
         /// <summary>Raised when a test completes.</summary>
         public event Action<OffsetTestSession>? TestCompleted;
@@ -127,6 +131,12 @@ namespace Offbeat.Game.Screens
                             new OffbeatButton("Start", start, primary: true),
                             setupMessage = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
                         },
+                    },
+                    results = new Container
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Alpha = 0,
                     },
                     running = new Container
                     {
@@ -228,6 +238,7 @@ namespace Offbeat.Game.Screens
             status.Text = "Get ready";
             progressFill.Width = 0;
             setup.FadeOut(TRANSITION_MS);
+            results.FadeOut(TRANSITION_MS);
             running.FadeIn(TRANSITION_MS);
         }
 
@@ -267,16 +278,36 @@ namespace Offbeat.Game.Screens
             Completed = finished;
             unlockInputSoon();
 
-            var stats = finished.Analysis.Stats;
             setupMessage.Text = string.Empty;
-            running.FadeOut(TRANSITION_MS);
-            setup.FadeIn(TRANSITION_MS);
-            TestCompleted?.Invoke(finished);
+            results.Child = new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Vertical,
+                Spacing = new osuTK.Vector2(0, 32),
+                Children = new Drawable[]
+                {
+                    Results = new OffsetResults(finished),
+                    new OffbeatButton("Test again", showSetup),
+                },
+            };
 
-            // Until the results screen (#10) lands, a plain summary.
-            setupMessage.Colour = OffbeatColours.PAPER;
-            setupMessage.Text = $"Mean {(stats.MeanNanos / 1e6).ToString("+0.0;-0.0;0.0", invariant)} ms (positive is late), "
-                                + $"UR {stats.UnstableRate.ToString("0", invariant)}, {stats.Count.ToString(invariant)} taps.";
+            running.FadeOut(TRANSITION_MS);
+            results.FadeIn(TRANSITION_MS);
+            TestCompleted?.Invoke(finished);
+        }
+
+        private void showSetup()
+        {
+            results.FadeOut(TRANSITION_MS);
+            setup.FadeIn(TRANSITION_MS);
+        }
+
+        /// <summary>Shows the results for a finished session without running a test (for tests and the history screen).</summary>
+        public void ShowResults(OffsetTestSession finished)
+        {
+            session = finished;
+            complete();
         }
 
         private void onMetronomeChanged(Metronome? replacement)
