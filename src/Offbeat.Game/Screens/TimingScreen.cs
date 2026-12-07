@@ -81,11 +81,17 @@ namespace Offbeat.Game.Screens
                                     inputRestored = new Stat("Registration restored"), pressJitter = new Stat("Press interval jitter")),
                                 section("Audio clock", audioRate = new Stat("Rate"), audioDrift = new Stat("Drift"), audioBuffered = new Stat("Buffered")),
                                 section(null, audioBias = new Stat("Worst bias"), audioJitter = new Stat("Worst read"), audioResets = new Stat("Resets")),
-                                new InputLog(),
                             },
                         },
                         Empty(),
-                        new TapTestPanel(),
+                        new FillFlowContainer
+                        {
+                            RelativeSizeAxes = Axes.X,
+                            AutoSizeAxes = Axes.Y,
+                            Direction = FillDirection.Vertical,
+                            Spacing = new osuTK.Vector2(0, 40),
+                            Children = new Drawable[] { new TapTestPanel(), new InputLog() },
+                        },
                     },
                 },
             };

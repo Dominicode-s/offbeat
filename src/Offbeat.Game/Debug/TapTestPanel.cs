@@ -27,10 +27,13 @@ namespace Offbeat.Game.Debug
         public const double BPM = 120;
         public const int WARM_UP_TAPS = 4;
 
-        /// <summary>Counted taps a completed run needs to join the comparison (out of ~116 possible).</summary>
+        /// <summary>Beats in a run: 60 s at 120 BPM.</summary>
+        public const int BEATS = 120;
+
+        /// <summary>Counted taps a completed run needs to join the comparison (out of <see cref="BEATS"/> − warm-up = 116).</summary>
         public const int MIN_RUN_TAPS = 60;
 
-        public static readonly TimeSpan DURATION = TimeSpan.FromSeconds(60);
+        public static readonly TimeSpan DURATION = TimeSpan.FromSeconds(BEATS * 60 / BPM);
         private static readonly TimeSpan lead_in = TimeSpan.FromSeconds(1);
         private static readonly CultureInfo invariant = CultureInfo.InvariantCulture;
 
@@ -156,8 +159,9 @@ namespace Offbeat.Game.Debug
             metronome.Volume = 1;
             metronome.Start(BPM, lead_in, accentEvery: 4);
 
-            // The window starts at beat 0, not now: a full run always has the same number of beats.
-            if (!metronome.TryGetBeatTime(0, out long beat0))
+            // Exactly BEATS beats (0 to BEATS − 1). The window closes half a beat after the last one, so a late tap on it
+            // still counts and a tap nearer the beat after doesn't.
+            if (!metronome.TryGetBeatTime(BEATS - 1, out long lastBeat))
             {
                 metronome.Stop();
                 StatusText = "The audio clock isn't ready yet. Try again in a moment.";
@@ -165,7 +169,7 @@ namespace Offbeat.Game.Debug
             }
 
             session = new TapSession(WARM_UP_TAPS);
-            endTime = beat0 + (long)DURATION.TotalNanoseconds;
+            endTime = lastBeat + (long)(30e9 / BPM);
             shownCount = -1;
 
             startButton.Text = "Stop";
@@ -231,9 +235,8 @@ namespace Offbeat.Game.Debug
         {
             base.Update();
 
-            // Input for this frame has already been delivered (the pump updates before screens). Wait half a beat past
-            // the window so a slightly late tap on the last beat still counts.
-            if (session != null && TimingClock.Now >= endTime + (long)(30e9 / BPM))
+            // Input for this frame has already been delivered (the pump updates before screens).
+            if (session != null && TimingClock.Now >= endTime)
                 complete();
 
             refresh(force: false);
