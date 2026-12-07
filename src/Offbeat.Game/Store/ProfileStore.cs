@@ -233,29 +233,43 @@ namespace Offbeat.Game.Store
         public OffsetResult? LatestAudioResult(HardwareProfile profile)
         {
             ArgumentNullException.ThrowIfNull(profile);
+            var found = results("WHERE profile_id = $profile AND mode = 'Audio' ORDER BY created_at DESC, id DESC LIMIT 1", profile.Id);
+            return found.Count > 0 ? found[0] : null;
+        }
+
+        /// <summary>Every result for a profile, oldest first (or for every profile, if null).</summary>
+        public IReadOnlyList<OffsetResult> Results(HardwareProfile? profile = null) =>
+            profile == null ? results("ORDER BY created_at, id", null) : results("WHERE profile_id = $profile ORDER BY created_at, id", profile.Id);
+
+        private List<OffsetResult> results(string where, long? profileId)
+        {
             if (!IsAvailable)
-                return null;
+                return new List<OffsetResult>();
 
             return database.Use(c =>
             {
                 using var command = c.CreateCommand();
-                command.CommandText = """
-                    SELECT id, profile_id, created_at, mode, bpm, mean_ns, median_ns, sd_ns, unstable_rate, half_width_ns,
-                           taps_used, taps_counted, settled, recommended_stable, recommended_lazer, audio_device_id, audio_device_name
-                    FROM offset_results WHERE profile_id = $profile AND mode = 'Audio'
-                    ORDER BY created_at DESC, id DESC LIMIT 1
-                    """;
-                command.Parameters.AddWithValue("$profile", profile.Id);
+                command.CommandText = "SELECT id, profile_id, created_at, mode, bpm, mean_ns, median_ns, sd_ns, unstable_rate, half_width_ns, "
+                                      + "taps_used, taps_counted, settled, recommended_stable, recommended_lazer, audio_device_id, audio_device_name "
+                                      + "FROM offset_results " + where;
+                if (profileId is long id)
+                    command.Parameters.AddWithValue("$profile", id);
                 using var r = command.ExecuteReader();
 
-                if (!r.Read())
-                    return null;
+                var list = new List<OffsetResult>();
+                while (r.Read())
+                {
+                    if (!Enum.TryParse<OffsetTestMode>(r.GetString(3), out var mode))
+                        continue; // from a newer Offbeat
 
-                var device = r.IsDBNull(16) ? null : new AudioDeviceIdentity(r.IsDBNull(15) ? null : r.GetString(15), r.GetString(16));
-                return new OffsetResult(r.GetInt64(0), r.GetInt64(1), DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)),
-                    Enum.Parse<OffsetTestMode>(r.GetString(3)), r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7), r.GetDouble(8),
-                    r.GetDouble(9) < 0 ? double.PositiveInfinity : r.GetDouble(9), r.GetInt32(10), r.GetInt32(11), r.GetInt32(12) != 0,
-                    r.GetInt32(13), r.GetInt32(14), device);
+                    var device = r.IsDBNull(16) ? null : new AudioDeviceIdentity(r.IsDBNull(15) ? null : r.GetString(15), r.GetString(16));
+                    list.Add(new OffsetResult(r.GetInt64(0), r.GetInt64(1), DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)),
+                        mode, r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7), r.GetDouble(8),
+                        r.GetDouble(9) < 0 ? double.PositiveInfinity : r.GetDouble(9), r.GetInt32(10), r.GetInt32(11), r.GetInt32(12) != 0,
+                        r.GetInt32(13), r.GetInt32(14), device));
+                }
+
+                return list;
             });
         }
 

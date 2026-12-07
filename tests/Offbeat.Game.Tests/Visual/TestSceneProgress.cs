@@ -1,0 +1,120 @@
+using System;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using Offbeat.Core.Drills;
+using Offbeat.Core.Scoring;
+using Offbeat.Game.Progress;
+using Offbeat.Game.Screens;
+using Offbeat.Game.Store;
+using Offbeat.Game.Tests.Store;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Screens;
+using osu.Framework.Testing;
+
+namespace Offbeat.Game.Tests.Visual
+{
+    [TestFixture]
+    public partial class TestSceneProgress : OffbeatTestScene
+    {
+        private TempDatabase? temp;
+        private string exportFolder = null!;
+
+        [Test]
+        public void TestChartRangeAndReadout()
+        {
+            ProgressChart chart = null!;
+            var start = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+
+            AddStep("show", () => Child = new Container
+            {
+                RelativeSizeAxes = Axes.Both,
+                Padding = new MarginPadding(48),
+                Child = chart = new ProgressChart("Unstable rate", new[] { 120.0, 110, 98, 101, 92 }.Select((v, i) => new ChartPoint(start.AddDays(i), v)).ToList(),
+                    v => v.ToString("0", System.Globalization.CultureInfo.InvariantCulture)),
+            });
+            AddAssert("latest by default", () => chart.Readout == "Latest 92");
+            AddAssert("range with headroom", () => chart.Range.Min < 92 && chart.Range.Max > 120);
+            AddUntilStep("line drawn where the values are", () =>
+            {
+                var line = chart.ChildrenOfType<osu.Framework.Graphics.Lines.Path>().SingleOrDefault();
+                if (line?.Parent is not Drawable plot || line.Vertices.Count != 5)
+                    return false;
+
+                // Each vertex, through the path's own placement, back into the plot's space: where it's really drawn.
+                var drawn = line.Vertices.Select(v => plot.ToLocalSpace(line.ToScreenSpace(line.PositionInBoundingBox(v)))).ToArray();
+
+                // Axis 89.2 to 122.8 over 160 px: 120 is 13.3 px down, 92 is 146.7; first point at the left edge, last at the right.
+                return Math.Abs(drawn[0].Y - 13.33f) < 1 && Math.Abs(drawn[4].Y - 146.67f) < 1
+                       && Math.Abs(drawn[0].X) < 1 && Math.Abs(drawn[4].X - plot.DrawWidth) < 1;
+            });
+            AddStep("inspect the first", () => chart.Inspect(0));
+            AddAssert("its date and value", () => chart.Readout.EndsWith("· 120", StringComparison.Ordinal) && chart.Readout.Contains("2026"));
+            AddStep("leave", () => chart.ShowLatest());
+            AddAssert("latest again", () => chart.Readout == "Latest 92");
+        }
+
+        [Test]
+        public void TestFlatAndEmptyCharts()
+        {
+            ProgressChart flat = null!, empty = null!;
+            AddStep("show", () => Child = new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.Both,
+                Direction = FillDirection.Vertical,
+                Children = new Drawable[]
+                {
+                    flat = new ProgressChart("Flat", new[] { new ChartPoint(DateTimeOffset.UnixEpoch, 5), new ChartPoint(DateTimeOffset.UnixEpoch.AddDays(1), 5) }, v => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)),
+                    empty = new ProgressChart("Empty", Array.Empty<ChartPoint>(), v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                },
+            });
+            AddAssert("flat has a span", () => flat.Range.Max > flat.Range.Min);
+            AddAssert("empty says so", () => empty.Readout.Length == 0);
+        }
+
+        [Test]
+        public void TestScreenShowsHistoryAndExports()
+        {
+            ProgressScreen screen = null!;
+
+            AddStep("store history", () =>
+            {
+                temp = new TempDatabase();
+                exportFolder = Path.Combine(Path.GetTempPath(), "offbeat-tests", Guid.NewGuid().ToString("N"));
+                var runs = new RunStore(temp.Database);
+                var profiles = new ProfileStore(temp.Database);
+
+                foreach (int error in new[] { 30, 20, 10 })
+                    runs.Save(RunStoreTest.Played(new StreamDrill { Bpm = 120, Notes = 32 }, errorMs: error), null);
+                runs.Save(RunStoreTest.Played(new StreamDrill { Bpm = 120, Notes = 32 }, errorMs: 5, completed: false), null);
+                runs.Save(RunStoreTest.Played(new SingleTapDrill { Bpm = 120, Notes = 32 }), null);
+
+                profiles.Save(profiles.Current(), TempDatabase.Finished(OffsetTestMode.Audio, 20), null);
+                profiles.Save(profiles.Current(), TempDatabase.Finished(OffsetTestMode.Visual, 60), null);
+
+                Child = new TestDependencies((typeof(RunStore), runs), (typeof(ProfileStore), profiles))
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = new ScreenStack(screen = new ProgressScreen { ExportFolder = exportFolder }) { RelativeSizeAxes = Axes.Both },
+                };
+            });
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddAssert("most recent drill selected", () => screen.Selected is SingleTapDrill);
+            AddStep("choose the stream", () => screen.Select(new StreamDrill { Bpm = 120, Notes = 32 }));
+            AddAssert("three finished runs charted", () => screen.Charts.First().Readout.StartsWith("Latest", StringComparison.Ordinal)
+                                                          && screen.Charts.Count(c => c.Readout.Length > 0) >= 3);
+            AddStep("export runs", () => screen.Export(runsOnly: true));
+            AddAssert("all five runs written", () => File.ReadAllLines(screen.Exported[0]).Length == 6);
+            AddStep("export offsets", () => screen.Export(runsOnly: false));
+            AddAssert("both offset tests written", () => File.ReadAllLines(screen.Exported[0]).Length == 3);
+            AddStep("clean up", () =>
+            {
+                Child = new Container();
+                temp?.Dispose();
+                if (Directory.Exists(exportFolder))
+                    Directory.Delete(exportFolder, true);
+            });
+        }
+    }
+}

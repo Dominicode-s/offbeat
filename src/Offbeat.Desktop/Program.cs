@@ -11,7 +11,10 @@ namespace Offbeat.Desktop
 {
     public static class Program
     {
-        /// <param name="args"><c>--screen=NAME</c> opens that rail destination first (e.g. <c>--screen=timing</c>), for testing.</param>
+        /// <param name="args">
+        /// For testing: <c>--screen=NAME</c> opens that rail destination first (e.g. <c>--screen=timing</c>); <c>--portable</c> keeps
+        /// all data (the database, logs) next to the executable instead of in the user's app data.
+        /// </param>
         public static void Main(string[] args)
         {
             // osu-framework turns on SDL's Raw Input keyboard, which would compete with our own listener
@@ -25,7 +28,11 @@ namespace Offbeat.Desktop
 
             // FriendlyGameName is the window title and SDL's app name (shown by Windows in places such as
             // the volume mixer). Without it the framework uses its own name.
-            using GameHost host = Host.GetSuitableDesktopHost(@"Offbeat", new HostOptions { FriendlyGameName = "Offbeat" });
+            using GameHost host = Host.GetSuitableDesktopHost(@"Offbeat", new HostOptions
+            {
+                FriendlyGameName = "Offbeat",
+                PortableInstallation = Array.Exists(args, a => a.Equals("--portable", StringComparison.OrdinalIgnoreCase)),
+            });
 
             using RawInputListener? listener = startInput();
             using OffbeatGame game = new OffbeatGame(listener ?? (ITimedInputSource)NullTimedInputSource.INSTANCE)

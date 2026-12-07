@@ -71,6 +71,7 @@ namespace Offbeat.Game
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());
             shell.AddDestination("Drills", () => new DrillsScreen());
+            shell.AddDestination("Progress", () => new ProgressScreen());
             shell.AddDestination("Timing", () => new TimingScreen());
         }
 

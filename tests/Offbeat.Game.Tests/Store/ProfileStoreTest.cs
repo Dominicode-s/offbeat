@@ -114,6 +114,19 @@ namespace Offbeat.Game.Tests.Store
         }
 
         [Test]
+        public void TestResultsListsEveryModeOldestFirst()
+        {
+            var desk = store.Current();
+            var laptop = store.Create("Laptop");
+            var first = store.Save(desk, TempDatabase.Finished(OffsetTestMode.Audio, 20), null);
+            var second = store.Save(desk, TempDatabase.Finished(OffsetTestMode.Visual, 50), null);
+            var other = store.Save(laptop, TempDatabase.Finished(OffsetTestMode.Audio, 10), null);
+
+            Assert.That(store.Results(desk).Select(r => r.Id), Is.EqualTo(new[] { first.Id, second.Id }));
+            Assert.That(store.Results().Select(r => r.Id), Is.EqualTo(new[] { first.Id, second.Id, other.Id }));
+        }
+
+        [Test]
         public void TestUnknownDeviceIsStored()
         {
             var profile = store.Current();
