@@ -206,8 +206,12 @@ namespace Offbeat.Game.Screens
         }
 
         /// <summary>Starts a test with the current settings. Public for tests.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">The tempo isn't allowed in that mode.</exception>
         public void StartTest(OffsetTestMode testMode, double testBpm)
         {
+            if (!(testBpm >= OffsetTestSession.MIN_BPM && testBpm <= OffsetTestSession.MaxBpmFor(testMode)))
+                throw new ArgumentOutOfRangeException(nameof(testBpm), testBpm, $"Not an allowed tempo in {testMode} mode.");
+
             mode.Current = testMode;
             bpm = testBpm;
             showTempo();
@@ -244,6 +248,7 @@ namespace Offbeat.Game.Screens
             setup.FadeOut(TRANSITION_MS);
             results.FadeOut(TRANSITION_MS);
             running.FadeIn(TRANSITION_MS);
+            Scroll.ScrollToStart(false);
         }
 
         private void stop(string? message)
@@ -299,6 +304,7 @@ namespace Offbeat.Game.Screens
             setup.FadeOut(TRANSITION_MS);
             running.FadeOut(TRANSITION_MS);
             results.FadeIn(TRANSITION_MS);
+            Scroll.ScrollToStart(false);
 
             if (announce)
                 TestCompleted?.Invoke(finished);
@@ -308,6 +314,7 @@ namespace Offbeat.Game.Screens
         {
             results.FadeOut(TRANSITION_MS);
             setup.FadeIn(TRANSITION_MS);
+            Scroll.ScrollToStart(false);
         }
 
         /// <summary>Shows the results for a finished session without running a test (for tests and the history screen).</summary>

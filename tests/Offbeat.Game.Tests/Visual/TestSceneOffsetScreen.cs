@@ -69,6 +69,23 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
+        public void TestStartTestRejectsAudioAboveItsTopTempo()
+        {
+            AddAssert("throws", () =>
+            {
+                try
+                {
+                    screen.StartTest(OffsetTestMode.Audio, 180);
+                    return false;
+                }
+                catch (System.ArgumentOutOfRangeException)
+                {
+                    return true;
+                }
+            });
+        }
+
+        [Test]
         public void TestShowResultsHidesSetup()
         {
             AddStep("show a finished test", () =>

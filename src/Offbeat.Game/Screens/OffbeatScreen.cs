@@ -21,7 +21,7 @@ namespace Offbeat.Game.Screens
         protected Container Body { get; }
 
         /// <summary>Scrolls <see cref="Body"/>. Public for tests.</summary>
-        public BasicScrollContainer Scroll { get; }
+        public OffbeatScrollContainer Scroll { get; }
 
         protected OffbeatScreen()
         {
@@ -42,7 +42,7 @@ namespace Offbeat.Game.Screens
                     {
                         RelativeSizeAxes = Axes.Both,
                         Padding = new MarginPadding { Top = OffbeatFont.TITLE + 32 },
-                        Child = Scroll = new BasicScrollContainer
+                        Child = Scroll = new OffbeatScrollContainer
                         {
                             RelativeSizeAxes = Axes.Both,
                             ScrollbarOverlapsContent = false,
