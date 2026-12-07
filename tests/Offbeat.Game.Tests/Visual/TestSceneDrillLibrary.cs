@@ -108,6 +108,7 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("saved again", () => editor.SavePreset("Mine") == null);
             AddStep("load something else", () => editor.Load(new BurstDrill()));
             AddAssert("no longer deletable", () => editor.LoadedPreset == null);
+            AddStep("back to streams", () => editor.Load(new StreamDrill()));
             AddAssert("built-in presets can't be", () =>
             {
                 click("200 × 256");
