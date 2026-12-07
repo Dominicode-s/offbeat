@@ -107,22 +107,36 @@ namespace Offbeat.Core.Drills
             get
             {
                 var taps = Set.Judge.Taps;
-                int counted = taps.Count - ChatterTaps.Count;
+                var chatter = new HashSet<int>(ChatterTaps);
 
+                // Only taps inside the test count (the player stops recording there, but a log might not).
                 if (Set.Chart.TimeLimitNanos is long limit)
                 {
+                    int counted = 0;
+                    for (int i = 0; i < taps.Count; i++)
+                    {
+                        if (!chatter.Contains(i) && taps[i].TimeNanos >= 0 && taps[i].TimeNanos <= limit)
+                            counted++;
+                    }
+
                     double seconds = limit / 1e9;
                     return (counted, seconds, seconds > 0 ? counted / seconds : 0);
                 }
 
-                if (Set.Chart.TapTarget is int target && taps.Count >= target && target >= 2)
+                if (Set.Chart.TapTarget is int target)
                 {
+                    int within = Math.Min(target, taps.Count);
+                    int counted = within - chatter.Count(i => i < within);
+
+                    if (taps.Count < target || target < 2)
+                        return (counted, 0, 0);
+
                     // n taps span n − 1 intervals; chatter doesn't count, but the clock ran until the target was reached.
                     double seconds = (taps[target - 1].TimeNanos - taps[0].TimeNanos) / 1e9;
                     return (counted, seconds, seconds > 0 ? (counted - 1) / seconds : 0);
                 }
 
-                return (counted, 0, 0);
+                return (taps.Count - chatter.Count, 0, 0);
             }
         }
 

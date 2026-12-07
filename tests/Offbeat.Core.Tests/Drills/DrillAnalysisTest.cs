@@ -151,6 +151,20 @@ namespace Offbeat.Core.Tests.Drills
         }
 
         [Test]
+        public void TestTapsOutsideTheTestDontCount()
+        {
+            // A log with far more taps than the test had (a forged one, or a bug): only the test's own count.
+            var counted = new SpeedTestDrill { Taps = 50 }.Generate();
+            var tooMany = Enumerable.Range(0, 5000).Select(i => new DrillTap(i * 100 * ms, (TapKey)(i % 2)));
+            Assert.That(play(counted, tooMany).Speed, Is.EqualTo((50, 4.9, 10.0)).Using<(int, double, double)>((a, b) =>
+                a.Item1 == b.Item1 && Math.Abs(a.Item2 - b.Item2) < 1e-9 && Math.Abs(a.Item3 - b.Item3) < 1e-9));
+
+            var timed = new SpeedTestDrill { Seconds = 1 }.Generate();
+            var past = Enumerable.Range(0, 50).Select(i => new DrillTap(i * 100 * ms, (TapKey)(i % 2)));
+            Assert.That(play(timed, past).Speed, Is.EqualTo((11, 1.0, 11.0)), "0 to 1000 ms inclusive");
+        }
+
+        [Test]
         public void TestEmptyRun()
         {
             var chart = stream(4);

@@ -78,19 +78,48 @@ namespace Offbeat.Core.Tests.Drills
         }
 
         [Test]
-        public void TestLenientAlternateCheckRanksWrongKeysFirst()
+        public void TestLenientAlternateCheckCountsWrongKeysAsMisses()
         {
             var spec = new AlternateCheckDrill { Bpm = 120, Notes = 16, Strict = false };
             var chart = spec.Generate();
-            DrillSummary play(Func<int, TapKey> key, long error) =>
-                summary(spec, true, new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, chart.Notes.Select(n => new DrillTap(n.TimeNanos + (n.Index % 2 == 0 ? error : -error) * ms, key(n.Index))))));
+            DrillSummary play(Func<DrillNote, TapKey?> key, long error = 0)
+            {
+                var taps = chart.Notes.Where(n => key(n) != null)
+                                .Select(n => new DrillTap(n.TimeNanos + (n.Index % 2 == 0 ? error : -error) * ms, key(n)!.Value));
+                var judge = DrillJudge.Replay(chart, od8, taps);
+                return summary(spec, true, new DrillSetRun(0, chart, judge));
+            }
 
-            var singleTapped = play(_ => TapKey.Primary, 0);
-            var alternatedLoosely = play(i => (TapKey)(i % 2), 40);
+            var alternated = play(n => (TapKey)(n.Index % 2), error: 20);
+            var oneWrong = play(n => n.Index == 5 ? TapKey.Primary : (TapKey)(n.Index % 2));
+            var singleTapped = play(_ => TapKey.Primary);
+            var nothing = play(_ => null);
+            var everyOther = play(n => n.Index % 2 == 0 ? TapKey.Primary : null);
 
             Assert.That(singleTapped.WrongKeys, Is.EqualTo(8));
             Assert.That(singleTapped.Accuracy, Is.EqualTo(1), "lenient: wrong keys don't cost accuracy");
-            Assert.That(alternatedLoosely.IsBetterThan(singleTapped, spec), Is.True, "the drill checks alternation");
+            Assert.That(singleTapped.KeyedAccuracy, Is.EqualTo(0.5));
+            Assert.That(oneWrong.KeyedAccuracy, Is.EqualTo(15 / 16.0));
+
+            Assert.That(alternated.IsBetterThan(singleTapped, spec), Is.True, "the drill checks alternation");
+            Assert.That(alternated.IsBetterThan(oneWrong, spec), Is.True);
+            Assert.That(oneWrong.IsBetterThan(nothing, spec), Is.True, "not tapping can't win");
+            Assert.That(oneWrong.IsBetterThan(everyOther, spec), Is.True, "nor can skipping the awkward notes");
+            Assert.That(alternated.Compare(singleTapped, spec).On, Is.EqualTo(RankedOn.KeyedAccuracy));
+        }
+
+        [Test]
+        public void TestCompareSaysWhatDecided()
+        {
+            var spec = new StreamDrill { Bpm = 120, Notes = 16 };
+            var chart = spec.Generate();
+            var tight = summary(spec, true, play(0, chart, 0, wobbleMs: 2));
+            var loose = summary(spec, true, play(0, chart, 0, wobbleMs: 8));
+            var missing = summary(spec, true, play(0, chart, 0, skip: 1));
+
+            Assert.That(tight.Compare(loose, spec), Is.EqualTo((true, RankedOn.UnstableRate)));
+            Assert.That(loose.Compare(missing, spec), Is.EqualTo((true, RankedOn.Accuracy)));
+            Assert.That(tight.Compare(tight, spec), Is.EqualTo((false, RankedOn.Tie)));
         }
 
         [Test]

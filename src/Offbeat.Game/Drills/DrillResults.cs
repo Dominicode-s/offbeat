@@ -58,7 +58,7 @@ namespace Offbeat.Game.Drills
 
             // Wrong keys only mean something when notes expect a particular key.
             bool keyed = run.Sets.Any(set => set.Chart.Notes.Any(n => n.Key != KeyRole.Any));
-            flow.Add(statRow(run.Spec, Summary, keyed));
+            flow.Add(statRow(run, run.Spec, Summary, keyed));
 
             if (run.Spec is not SpeedTestDrill && run.Sets.Count > 0)
             {
@@ -127,12 +127,16 @@ namespace Offbeat.Game.Drills
                 return "Stopped early, so it doesn't count towards your best.";
             if (best == null)
                 return "Your first finished run of this drill.";
-            if (s.IsBetterThan(best, spec))
+            var (better, on) = s.Compare(best, spec);
+            if (better)
             {
-                // When the headline number ties, say what it was won on.
-                return headline(spec, best) == headline(spec, s) && spec is not SpeedTestDrill
-                    ? $"New personal best: a tighter UR than before ({(spec is BpmLadderDrill ? best.TopSetUnstableRate : best.UnstableRate).ToString("0", invariant)})."
-                    : $"New personal best (was {headline(spec, best)}).";
+                // Say what it was won on.
+                return on switch
+                {
+                    RankedOn.UnstableRate => $"New personal best: a tighter UR than before ({(spec is BpmLadderDrill ? best.TopSetUnstableRate : best.UnstableRate).ToString("0", invariant)}).",
+                    RankedOn.KeyedAccuracy => $"New personal best: {percent(s.KeyedAccuracy)} counting wrong keys as misses (was {percent(best.KeyedAccuracy)}).",
+                    _ => $"New personal best (was {headline(spec, best)}).",
+                };
             }
 
             return $"Personal best: {headline(spec, best)}" + spec switch
@@ -142,7 +146,7 @@ namespace Offbeat.Game.Drills
             };
         }
 
-        private static FillFlowContainer statRow(DrillSpec spec, DrillSummary s, bool keyed)
+        private static FillFlowContainer statRow(DrillRun run, DrillSpec spec, DrillSummary s, bool keyed)
         {
             var row = new FillFlowContainer
             {
@@ -153,7 +157,7 @@ namespace Offbeat.Game.Drills
 
             if (spec is SpeedTestDrill)
             {
-                row.Add(stat("Taps", s.Taps.ToString(invariant)));
+                row.Add(stat("Taps", (run.Sets.Count > 0 ? DrillAnalysis.Of(run.Sets[0]).Speed.Taps : 0).ToString(invariant)));
                 row.Add(stat("BPM (1/4 notes)", (s.TapsPerSecond * 15).ToString("0", invariant)));
                 return row;
             }
