@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure logic shared by the client and the server. No framework or OS-specific dependencies. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Offbeat.Core.Tests" />
+  </ItemGroup>
+</Project>
