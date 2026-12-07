@@ -1,12 +1,12 @@
 {
-  "count": 92,
-  "settlingIn": 8,
+  "count": 84,
+  "settlingIn": 16,
   "outliers": 0,
-  "meanNanos": 2537464.228,
-  "medianNanos": 2800695.0,
-  "populationSdNanos": 4739075.004,
-  "unstableRate": 47.39075,
-  "halfWidthNanos": 973708.491,
+  "meanNanos": 1960753.905,
+  "medianNanos": 2086549.0,
+  "populationSdNanos": 4424973.264,
+  "unstableRate": 44.249733,
+  "halfWidthNanos": 951979.675,
   "settled": true,
-  "stopAtCount": 56
+  "stopAtCount": 64
 }

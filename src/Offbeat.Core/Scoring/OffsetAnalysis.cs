@@ -26,8 +26,12 @@ namespace Offbeat.Core.Scoring
         /// </summary>
         public double OutlierMads { get; init; } = 4;
 
-        /// <summary>Lower bound for the scaled MAD, so heavily tied data can't make the outlier cut collapse to nothing.</summary>
-        public long MinMadNanos { get; init; } = 1_000_000;
+        /// <summary>
+        /// The outlier cut is never closer to the median than this. For a very consistent player 4 scaled MADs can be ~12 ms,
+        /// well inside osu!'s 300 window: without a floor, taps osu! would count would be dropped and UR would read low.
+        /// Stray taps (a mis-press, a hesitation) are 100 ms or more off, so they still go.
+        /// </summary>
+        public long MinOutlierCutNanos { get; init; } = 40_000_000;
 
         /// <summary>The test may stop once the 95% confidence interval of the mean is narrower than ± this.</summary>
         public long TargetHalfWidthNanos { get; init; } = 2_000_000;
@@ -38,9 +42,12 @@ namespace Offbeat.Core.Scoring
         /// the earliest taps are set aside (an adaptive warm-up) until they do, so a player who took a while to settle isn't
         /// averaged with how they started.
         /// </summary>
-        public double SettleZ { get; init; } = 2;
+        public double SettleZ { get; init; } = 1;
 
-        /// <summary>Halves within this of each other always count as agreeing (so very consistent players aren't held to sub-ms).</summary>
+        /// <summary>
+        /// Halves within this of each other always count as agreeing (so very consistent players aren't held to sub-ms). 1 standard
+        /// error (<see cref="SettleZ"/>) catches settling-in well and costs a steady player about two extra taps on average.
+        /// </summary>
         public long MinHalvesToleranceNanos { get; init; } = 1_000_000;
 
         /// <summary>Granularity of the adaptive warm-up: taps are set aside in steps of this many.</summary>
@@ -51,7 +58,7 @@ namespace Offbeat.Core.Scoring
         /// <exception cref="ArgumentException">The rules contradict each other.</exception>
         public void Validate()
         {
-            if (WarmUpTaps < 0 || MinTaps < 4 || MaxTaps < MinTaps || OutlierMads <= 0 || MinMadNanos <= 0 || TargetHalfWidthNanos <= 0
+            if (WarmUpTaps < 0 || MinTaps < 4 || MaxTaps < MinTaps || OutlierMads <= 0 || MinOutlierCutNanos < 0 || TargetHalfWidthNanos <= 0
                 || SettleZ <= 0 || MinHalvesToleranceNanos < 0 || SettleStep < 1)
                 throw new ArgumentException("Inconsistent offset test rules.");
         }
@@ -105,7 +112,7 @@ namespace Offbeat.Core.Scoring
             // Stray taps.
             double median = Median(errors);
             double mad = medianOf(errors.Select(e => Math.Abs(e - median)).ToArray());
-            double cut = rules.OutlierMads * Math.Max(mad * MAD_TO_SD, rules.MinMadNanos);
+            double cut = Math.Max(rules.OutlierMads * mad * MAD_TO_SD, rules.MinOutlierCutNanos);
 
             var kept = new List<IndexedError>(errors.Count);
             var outliers = new List<IndexedError>();

@@ -3,11 +3,10 @@
 #
 #   pwsh tools/golden-offset.ps1
 #
-# Rules (keep in step with OffsetTestRules): outliers are taps more than 4 scaled MADs (MAD x 1.4826, at least 1 ms)
-# from the median; then the earliest kept taps are set aside 4 at a time until the halves of the rest agree within
-# max(2 x sd x sqrt(1/n1 + 1/n2), 1 ms)
-# (keeping at least 48, or all if fewer); stats and UR (population sd x 10, in ms) of the taps used; UR from all taps (population sd x 10, in ms); 95% CI half-width
-# 1.96 x sample sd / sqrt(n) of kept taps; stop index = first count at which the stopping rule holds.
+# Rules (keep in step with OffsetTestRules): outliers are taps further from the median than max(4 x MAD x 1.4826, 40 ms);
+# then the earliest kept taps are set aside 4 at a time until the halves of the rest agree within
+# max(1 x sd x sqrt(1/n1 + 1/n2), 1 ms), keeping at least 48 (or all if fewer); stats and UR (population sd x 10, in ms) of
+# the taps used; 95% CI half-width 1.96 x sample sd / sqrt(n) of those; stop index = first count at which the rule holds.
 
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $PSScriptRoot '..\tests\Offbeat.Core.Tests\TestData\Offset'
@@ -22,7 +21,7 @@ function Median([double[]]$v) {
 function Analyse([long[]]$e) {
     $med = Median $e
     $mad = Median ($e | ForEach-Object { [Math]::Abs($_ - $med) })
-    $cut = 4 * [Math]::Max($mad * 1.4826, 1000000)
+    $cut = [Math]::Max(4 * $mad * 1.4826, 40000000)
     $kept = @($e | Where-Object { [Math]::Abs($_ - $med) -le $cut })
     function Halves($t) { $n = $t.Count; if ($n -lt 4) { return 0.0 }; $m = [Math]::Floor($n / 2); ($t[0..($m - 1)] | Measure-Object -Average).Average - ($t[$m..($n - 1)] | Measure-Object -Average).Average }
     $skip = 0; $settled = $false
@@ -31,7 +30,7 @@ function Analyse([long[]]$e) {
         $rm = ($rest | Measure-Object -Average).Average
         $rsd = [Math]::Sqrt((($rest | ForEach-Object { ($_ - $rm) * ($_ - $rm) } | Measure-Object -Sum).Sum) / ($n - 1))
         $h1 = [Math]::Floor($n / 2); $h2 = $n - $h1
-        $tol = [Math]::Max(2 * $rsd * [Math]::Sqrt(1.0 / $h1 + 1.0 / $h2), 1000000)
+        $tol = [Math]::Max(1 * $rsd * [Math]::Sqrt(1.0 / $h1 + 1.0 / $h2), 1000000)
         if ([Math]::Abs((Halves $rest)) -le $tol) { $skip = $s; $settled = $true; break }
     }
     $kept = @($kept[$skip..($kept.Count - 1)])

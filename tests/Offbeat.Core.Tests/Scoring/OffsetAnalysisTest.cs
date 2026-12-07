@@ -38,6 +38,17 @@ namespace Offbeat.Core.Tests.Scoring
         }
 
         [Test]
+        public void TestConsistentPlayersSloppyTapIsKept()
+        {
+            // sd ~3 ms: 4 scaled MADs is ~12 ms, but a 15 ms tap is a 300 in osu! and must count towards UR.
+            var random = new Random(21);
+            long[] errors = Enumerable.Range(0, 100).Select(_ => (long)(normal(random) * 3 * ms)).Append(15 * ms).Append(-150 * ms).ToArray();
+            var analysis = OffsetAnalysis.Analyse(errors);
+
+            Assert.That(analysis.Outliers.Select(o => o.ErrorNanos), Is.EqualTo(new[] { -150 * ms }), "only the real stray goes");
+        }
+
+        [Test]
         public void TestTiedDataStillRejectsStrays()
         {
             // More than half the taps identical: MAD is 0, but the 1 ms floor still gives a sensible cut.
