@@ -42,7 +42,7 @@ namespace Offbeat.Core.Input
         /// Ends presses whose release was lost, appending a <see cref="TimedInputCaveats.SyntheticRelease"/> for each
         /// to <paramref name="releases"/>.
         /// </summary>
-        /// <param name="isKeyHeld">For keys: whether the key is still held (see <see cref="KeyRepeatFilter.IsHeld"/>).</param>
+        /// <param name="isKeyHeld">For keys: whether the key is still held. Pass <see cref="KeyRepeatFilter.IsHeld"/> after calling <see cref="KeyRepeatFilter.ForgetReleased"/>, so both agree.</param>
         /// <param name="isPhysicallyDown">For mouse buttons: the physical button state by virtual key.</param>
         /// <param name="now">Timestamp for the synthetic releases.</param>
         /// <param name="releases">Receives the synthetic releases.</param>

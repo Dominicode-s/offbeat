@@ -113,16 +113,24 @@ namespace Offbeat.Core.Tests.Input
         }
 
         [Test]
+        public void TestKeysWithoutVirtualKeyFallBackToLongTimeout()
+        {
+            var filter = new KeyRepeatFilter();
+            filter.ShouldPass(keyAt(InputKind.KeyDown, 0, sc_z, 0));
+            Assert.That(filter.ForgetReleased(_ => true, now: KeyRepeatFilter.UNCHECKABLE_QUIET_NANOS), Is.EqualTo(1));
+        }
+
+        [Test]
         public void TestIsHeld()
         {
             var filter = new KeyRepeatFilter();
             var down = keyAt(InputKind.KeyDown, vk_z, sc_z, 0);
             filter.ShouldPass(down);
 
-            Assert.That(filter.IsHeld(down.Identity, _ => false, quiet - 1), Is.True, "recent");
-            Assert.That(filter.IsHeld(down.Identity, _ => true, quiet * 2), Is.True, "physically down");
-            Assert.That(filter.IsHeld(down.Identity, _ => false, quiet * 2), Is.False, "quiet and physically up");
-            Assert.That(filter.IsHeld((99, 99), _ => true, 0), Is.False, "unknown key");
+            Assert.That(filter.IsHeld(down.Identity), Is.True);
+            filter.ForgetReleased(_ => false, quiet * 2);
+            Assert.That(filter.IsHeld(down.Identity), Is.False);
+            Assert.That(filter.IsHeld((99, 99)), Is.False, "unknown key");
         }
 
         [Test]

@@ -81,7 +81,6 @@ namespace Offbeat.Desktop.Input
         private Exception? startupError;
         private nint hwnd; // set and cleared by the listener thread; read by Dispose
         private readonly Func<(nint Device, int Key), bool> isKeyHeld;
-        private long tickNow;
 
         // Written only by the listener thread; read from anywhere through Stats.
         private long received, queued, repeats, background, restored, gcDuringWait, syntheticReleases, errors;
@@ -90,7 +89,7 @@ namespace Offbeat.Desktop.Input
         {
             this.options = options;
             ring = new SpscRing<TimedInputEvent>(options.BufferSize);
-            isKeyHeld = identity => repeatFilter.IsHeld(identity, is_physically_down, tickNow);
+            isKeyHeld = repeatFilter.IsHeld;
             thread = new Thread(run)
             {
                 Name = "Offbeat raw input",
@@ -322,10 +321,11 @@ namespace Offbeat.Desktop.Input
             if ((Native.GetQueueStatus(Native.QS_RAWINPUT) >> 16) == 0)
             {
                 // Releases lost to the secure desktop (lock screen, UAC) or unplugged devices.
-                tickNow = now;
+                // The filter decides which keys are released (reading each key's state once); the balancer follows
+                // its decision, so the two can't disagree.
+                repeatFilter.ForgetReleased(is_physically_down, now);
                 synthetic.Clear();
                 balancer.ReleaseLost(isKeyHeld, is_physically_down, now, synthetic);
-                repeatFilter.ForgetReleased(is_physically_down, now);
 
                 foreach (var e in synthetic)
                     push(e);

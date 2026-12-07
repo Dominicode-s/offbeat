@@ -20,6 +20,9 @@ namespace Offbeat.Core.Input
         /// </summary>
         public const long QUIET_NANOS = 1_500_000_000;
 
+        /// <summary>Fallback for keys with no virtual key, whose physical state can't be read.</summary>
+        public const long UNCHECKABLE_QUIET_NANOS = 30_000_000_000;
+
         // Identity → (virtual key, time of last event) for every held key.
         private readonly Dictionary<(nint Device, int Key), (ushort Vk, long LastSeen)> held = new Dictionary<(nint, int), (ushort, long)>();
         private readonly List<(nint, int)> stale = new List<(nint, int)>();
@@ -43,25 +46,17 @@ namespace Offbeat.Core.Input
             return true;
         }
 
-        /// <summary>
-        /// Whether a key is held according to its events: pressed and either still repeating, or reported
-        /// physically down by <paramref name="isPhysicallyDown"/>. Unknown keys return false.
-        /// </summary>
-        public bool IsHeld((nint Device, int Key) identity, Func<ushort, bool> isPhysicallyDown, long now)
-        {
-            ArgumentNullException.ThrowIfNull(isPhysicallyDown);
-
-            if (!held.TryGetValue(identity, out var key))
-                return false;
-
-            return !isLost(key.Vk, key.LastSeen, isPhysicallyDown, now);
-        }
+        /// <summary>Whether this filter currently considers the key held.</summary>
+        public bool IsHeld((nint Device, int Key) identity) => held.ContainsKey(identity);
 
         /// <summary>
         /// Forgets keys whose release was lost (e.g. released on the lock screen), so the next real press isn't
         /// mistaken for an auto-repeat. A key counts as lost only if it has been quiet for <see cref="QUIET_NANOS"/>
-        /// and <paramref name="isPhysicallyDown"/> says it's up: a key that is really held keeps auto-repeating,
-        /// which guards against keys whose physical state can't be read reliably (e.g. the numpad with NumLock on).
+        /// and <paramref name="isPhysicallyDown"/> says it's up. A held key normally keeps auto-repeating, which
+        /// guards against keys whose physical state can't be read reliably (e.g. the numpad with NumLock on). That
+        /// guard fails if another key was pressed since, because Windows only repeats the last key: such a key held
+        /// over <see cref="QUIET_NANOS"/> can get an early synthetic release. Keys with no virtual key can't be checked
+        /// at all and are forgotten after <see cref="UNCHECKABLE_QUIET_NANOS"/>.
         /// </summary>
         /// <returns>How many keys were forgotten.</returns>
         public int ForgetReleased(Func<ushort, bool> isPhysicallyDown, long now)
@@ -85,6 +80,8 @@ namespace Offbeat.Core.Input
         public void Reset() => held.Clear();
 
         private static bool isLost(ushort vk, long lastSeen, Func<ushort, bool> isPhysicallyDown, long now) =>
-            vk != 0 && now - lastSeen >= QUIET_NANOS && !isPhysicallyDown(vk);
+            vk == 0
+                ? now - lastSeen >= UNCHECKABLE_QUIET_NANOS
+                : now - lastSeen >= QUIET_NANOS && !isPhysicallyDown(vk);
     }
 }
