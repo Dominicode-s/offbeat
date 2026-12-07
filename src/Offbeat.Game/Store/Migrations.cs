@@ -47,6 +47,38 @@ namespace Offbeat.Game.Store
 
             CREATE INDEX offset_results_by_profile ON offset_results (profile_id, created_at);
             """,
+
+            // 3: every drill run: its spec, the numbers for lists and personal bests, and the raw tap log to re-score it from.
+            """
+            CREATE TABLE drill_runs (
+                id               INTEGER PRIMARY KEY,
+                profile_id       INTEGER REFERENCES hardware_profiles (id) ON DELETE SET NULL,
+                created_at       INTEGER NOT NULL,
+                drill_key        TEXT NOT NULL,
+                spec             TEXT NOT NULL,
+                od               REAL NOT NULL,
+                completed        INTEGER NOT NULL,
+                accuracy         REAL NOT NULL,
+                unstable_rate    REAL NOT NULL,
+                mean_error_ms    REAL NOT NULL,
+                max_combo        INTEGER NOT NULL,
+                great            INTEGER NOT NULL,
+                ok               INTEGER NOT NULL,
+                meh              INTEGER NOT NULL,
+                miss             INTEGER NOT NULL,
+                taps             INTEGER NOT NULL,
+                taps_per_second  REAL NOT NULL,
+                top_bpm          REAL NOT NULL,
+                wrong_keys       INTEGER NOT NULL,
+                stray_taps       INTEGER NOT NULL,
+                top_set_ur       REAL NOT NULL,
+                client_version   TEXT NOT NULL,
+                log              BLOB NOT NULL
+            ) STRICT;
+
+            CREATE INDEX drill_runs_by_drill ON drill_runs (drill_key, od, created_at);
+            CREATE INDEX drill_runs_by_time ON drill_runs (created_at);
+            """,
         };
     }
 }

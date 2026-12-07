@@ -39,6 +39,12 @@ namespace Offbeat.Core.Drills
         /// </summary>
         public const long MAX_ABS_TAP_NANOS = 24L * 60 * 60 * 1_000_000_000;
 
+        /// <summary>
+        /// The most taps a chart records; later ones are ignored. Far more than any chart has notes (for overtapping and
+        /// speed tests), and what a stored log may hold, so a run that was played can always be loaded.
+        /// </summary>
+        public const int MAX_TAPS = 20_000;
+
         private readonly List<Judgement> judgements = new List<Judgement>();
         private readonly List<DrillTap> taps = new List<DrillTap>();
         private readonly bool strictKeys;
@@ -82,6 +88,9 @@ namespace Offbeat.Core.Drills
 
             if (taps.Count > 0 && tap.TimeNanos < taps[^1].TimeNanos)
                 throw new ArgumentException("Taps must be in time order.", nameof(tap));
+
+            if (taps.Count >= MAX_TAPS)
+                return null;
 
             taps.Add(tap);
             missPassed(tap.TimeNanos);
