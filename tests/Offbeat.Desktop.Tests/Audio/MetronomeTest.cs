@@ -82,9 +82,11 @@ namespace Offbeat.Desktop.Tests.Audio
         }
 
         [Test]
-        public void TestRejectsUnknownDevice()
+        public void TestMissingDeviceFallsBackToDefault()
         {
-            Assert.Throws<InvalidOperationException>(() => Metronome.Create("No such device"));
+            // As osu-framework does when the saved device is unplugged.
+            using var metronome = Metronome.Create("No such device");
+            Assert.That(metronome.Stats.Device, Is.EqualTo("Default"));
         }
 
         [TestCase(double.NaN)]

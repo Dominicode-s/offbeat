@@ -309,7 +309,10 @@ namespace Offbeat.Game.Audio
                 long bytes = Bass.ChannelGetPosition(stream);
                 long after = Clock.Now;
 
-                if (bytes < 0 || Bass.ChannelIsActive(stream) == PlaybackState.Stopped)
+                // Anything but playing (stopped, or paused because the device went away) means the mapping is dead: a
+                // frozen position would otherwise just be ignored as "not advancing" and leave a stale fit looking ready.
+                var state = Bass.ChannelIsActive(stream);
+                if (bytes < 0 || (state != PlaybackState.Playing && state != PlaybackState.Stalled))
                 {
                     lost = true;
                     return;
@@ -373,25 +376,52 @@ namespace Offbeat.Game.Audio
 
         /// <summary>
         /// BASS's current device is per thread: point this thread at the device osu-framework is using.
-        /// osu-framework never frees a device it switched away from, so "the first initialised device" can be stale;
-        /// match by name instead.
         /// </summary>
+        /// <remarks>
+        /// Mirrors osu-framework's choice: the selected device if it's present, else BASS's "Default" device (the
+        /// framework falls back silently, without changing its setting). Matching by name matters because the framework
+        /// never frees a device it switched away from, so "the first initialised device" can be stale.
+        /// </remarks>
         /// <returns>The device's name.</returns>
         private static string selectDevice(string deviceName)
         {
-            // An empty name means the system default, which osu-framework plays through BASS's "Default" device.
-            string wanted = string.IsNullOrEmpty(deviceName) ? "Default" : deviceName;
+            const string default_device = "Default";
 
-            for (int i = 1; Bass.GetDeviceInfo(i, out var info); i++)
+            if (!string.IsNullOrEmpty(deviceName) && deviceName != default_device)
             {
-                if (info.Name == wanted && info.IsInitialized)
+                int named = find(deviceName, out var info);
+
+                if (named > 0 && info.IsEnabled)
                 {
-                    Bass.CurrentDevice = i;
+                    // Present: the framework is (or will shortly be) using it.
+                    if (!info.IsInitialized)
+                        throw new InvalidOperationException($"Audio device '{deviceName}' isn't initialised yet.");
+
+                    Bass.CurrentDevice = named;
                     return info.Name;
                 }
+
+                // Missing or disabled (e.g. unplugged): the framework has fallen back to the default device.
             }
 
-            throw new InvalidOperationException($"Audio device \"{wanted}\" isn't initialised (yet).");
+            int index = find(default_device, out var fallback);
+            if (index <= 0 || !fallback.IsInitialized)
+                throw new InvalidOperationException("The default audio device isn't initialised (yet).");
+
+            Bass.CurrentDevice = index;
+            return fallback.Name;
+        }
+
+        private static int find(string name, out DeviceInfo info)
+        {
+            for (int i = 1; Bass.GetDeviceInfo(i, out info); i++)
+            {
+                if (info.Name == name)
+                    return i;
+            }
+
+            info = default;
+            return -1;
         }
     }
 }

@@ -105,6 +105,53 @@ namespace Offbeat.Core.Tests.Audio
         }
 
         [Test]
+        public void TestSuspectFitIsNotReady()
+        {
+            // A real step in the mapping starts: the first few disagreeing reads make the fit not ready straight away,
+            // rather than after the full reset threshold.
+            var fit = new AudioClockFit(rate);
+            feed(fit, 1100);
+
+            for (int i = 0; i < AudioClockFit.SUSPECT_AFTER_REJECTIONS; i++)
+                fit.Add((1100 + i) * 2_000_000L + 5_000_000, (1100 + i) * 96);
+
+            Assert.That(fit.IsReady, Is.False, "suspect after a few rejections");
+
+            // A read that agrees with the old mapping clears the suspicion (it was noise, not a step).
+            fit.Add(1103 * 2_000_000L, 1103 * 96);
+            Assert.That(fit.IsReady, Is.True);
+        }
+
+        [Test]
+        public void TestRecoversQuicklyAfterAStep()
+        {
+            // After a step the device's rate is unchanged: the fit keeps it and only needs a handful of reads.
+            var fit = new AudioClockFit(rate);
+            feed(fit, 1100);
+
+            long t0 = 1100 * 2_000_000L + 20_000_000;
+            int needed = 0;
+            for (int i = 0; i < 1100 && !(fit.Resets == 1 && fit.IsReady); i++, needed++)
+                fit.Add(t0 + i * 2_000_000L, (1100 + i) * 96);
+
+            Assert.That(fit.Resets, Is.EqualTo(1));
+            Assert.That(needed, Is.LessThan(AudioClockFit.RESET_AFTER_REJECTIONS + AudioClockFit.MIN_OBSERVATIONS + 2), "ready again within ~0.15 s, not 2 s");
+            Assert.That(fit.TimeOfFrame((1100 + needed) * 96), Is.EqualTo(t0 + needed * 2_000_000L).Within(50_000));
+        }
+
+        [Test]
+        public void TestColdStartNeedsTwoSeconds()
+        {
+            var fit = new AudioClockFit(rate);
+            feed(fit, 500); // 1 s
+            Assert.That(fit.IsReady, Is.False, "no rate measured yet and none carried over");
+
+            fit.Reset(); // a full reset also forgets the rate
+            feed(fit, 500);
+            Assert.That(fit.IsReady, Is.False);
+        }
+
+        [Test]
         public void TestBackwardsJumpStartsOver()
         {
             // The stream was re-initialised: positions start again from zero.

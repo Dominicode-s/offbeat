@@ -5,8 +5,7 @@ namespace Offbeat.Core.Audio
     /// <summary>
     /// Maps audio sample frames to <see cref="Timing.Clock"/> time, from observations of
     /// (clock time, frame being played). A least-squares line over a sliding window: its slope absorbs the
-    /// audio device's clock drift (typically tens to hundreds of ppm, i.e. many milliseconds over a session),
-    /// and refitting continuously keeps the mapping accurate for as long as the stream runs.
+    /// audio device's clock drift, and refitting continuously keeps the mapping accurate for as long as the stream runs.
     /// </summary>
     /// <remarks>
     /// Not thread-safe: one thread adds observations and reads the fit, or callers lock.
@@ -17,41 +16,55 @@ namespace Offbeat.Core.Audio
         public const long OUTLIER_NANOS = 2_000_000;
 
         /// <summary>
+        /// This many rejections in a row: the fit is suspect and reports not ready (a real step in the mapping may be
+        /// starting, e.g. an audio underrun), until an observation agrees with it again.
+        /// </summary>
+        public const int SUSPECT_AFTER_REJECTIONS = 3;
+
+        /// <summary>
         /// This many rejections in a row mean the mapping itself changed (the stream stalled or restarted), not that
         /// the observations are bad: the fit starts over.
         /// </summary>
         public const int RESET_AFTER_REJECTIONS = 50;
+
+        /// <summary>Observations needed before a fit with an already-known rate is ready again after a reset.</summary>
+        public const int MIN_OBSERVATIONS = 16;
 
         private readonly (long Time, long Frame)[] window;
         private readonly double nominalNanosPerFrame;
         private readonly long readySpanFrames;
         private readonly long jumpFrames;
         private int start, count, rejectedInARow;
+        private bool fitted;
+
+        // The rate measured before a reset. An underrun or restart shifts the mapping but doesn't change the device's
+        // clock rate, so the fit can recover with only the offset to find.
+        private double? knownSlope;
 
         // Fit: time = intercept + slope * (frame - frameOrigin). Origin keeps doubles precise for long streams.
         private long frameOrigin;
         private double intercept, slope;
 
         /// <param name="sampleRate">The stream's nominal rate, used until there's enough data to measure the real one.</param>
-        /// <param name="capacity">Observations kept. At one every ~2 ms, 2000 covers ~4 s.</param>
+        /// <param name="capacity">Observations kept. At one every ~2 ms, 2000 covers ~4 s (it must cover the 2 s needed to measure the rate).</param>
         public AudioClockFit(int sampleRate, int capacity = 2000)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(sampleRate, 1);
-            ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 2);
+            ArgumentOutOfRangeException.ThrowIfLessThan(capacity, MIN_OBSERVATIONS);
 
             window = new (long, long)[capacity];
             nominalNanosPerFrame = 1e9 / sampleRate;
-            readySpanFrames = sampleRate * 2;
+            readySpanFrames = sampleRate * 2L;
             jumpFrames = sampleRate / 10;
             slope = nominalNanosPerFrame;
         }
 
         /// <summary>
-        /// Whether the observations span enough audio (two seconds) for <see cref="TimeOfFrame"/> to be accurate: with ~0.3 ms
-        /// read jitter, a shorter span leaves the rate uncertain enough to misplace a beat a second ahead by a millisecond.
-        /// Outliers are only rejected once ready, so a rough early fit can't lock out good data.
+        /// Whether <see cref="TimeOfFrame"/> can be trusted: the rate has been measured over two seconds of audio (with
+        /// ~0.3 ms read jitter, a shorter span leaves it uncertain enough to misplace a beat a second ahead by a
+        /// millisecond) or carried over from before a reset, and recent observations agree with the fit.
         /// </summary>
-        public bool IsReady { get => field && count >= 16 && frameSpan() >= readySpanFrames; private set; }
+        public bool IsReady => isEstablished && rejectedInARow < SUSPECT_AFTER_REJECTIONS;
 
         /// <summary>Observations ignored as outliers so far.</summary>
         public long Rejected { get; private set; }
@@ -61,6 +74,11 @@ namespace Offbeat.Core.Audio
 
         /// <summary>The measured sample rate in frames per second of <see cref="Timing.Clock"/> time.</summary>
         public double MeasuredSampleRate => 1e9 / slope;
+
+        /// <summary>Enough data that observations far from the fit are outliers rather than the fit being rough.</summary>
+        private bool isEstablished => fitted && count >= MIN_OBSERVATIONS && (rateMeasured || knownSlope.HasValue);
+
+        private bool rateMeasured => frameSpan() >= readySpanFrames;
 
         /// <summary>Adds an observation: at clock time <paramref name="time"/>, frame <paramref name="frame"/> was playing.</summary>
         /// <returns>False if it was ignored (no progress since the last observation, or an outlier).</returns>
@@ -72,25 +90,19 @@ namespace Offbeat.Core.Audio
 
                 // Jumped backwards by more than a tenth of a second: the stream was restarted or re-initialised.
                 if (frame < last - jumpFrames)
-                {
-                    Resets++;
-                    Reset();
-                }
+                    restart();
                 // A position that hasn't advanced (stalled, or a read racing the previous one) says nothing about the rate.
                 else if (frame <= last)
-                {
                     return false;
-                }
             }
 
-            if (IsReady && Math.Abs(time - TimeOfFrame(frame)) > OUTLIER_NANOS)
+            if (isEstablished && Math.Abs(time - TimeOfFrame(frame)) > OUTLIER_NANOS)
             {
                 Rejected++;
                 if (++rejectedInARow < RESET_AFTER_REJECTIONS)
                     return false;
 
-                Resets++;
-                Reset();
+                restart();
             }
 
             rejectedInARow = 0;
@@ -112,12 +124,27 @@ namespace Offbeat.Core.Audio
         /// <summary>The (fractional) frame playing at clock time <paramref name="time"/>.</summary>
         public double FrameAt(long time) => frameOrigin + (time - intercept) / slope;
 
-        /// <summary>Forgets all observations, e.g. after the stream restarted.</summary>
+        /// <summary>Forgets everything, including the measured rate (e.g. a different device).</summary>
         public void Reset()
         {
-            start = count = rejectedInARow = 0;
-            IsReady = false;
+            clear();
+            knownSlope = null;
             slope = nominalNanosPerFrame;
+        }
+
+        /// <summary>Starts over after the mapping changed on the same device: keeps the measured rate if there was one.</summary>
+        private void restart()
+        {
+            Resets++;
+            if (rateMeasured)
+                knownSlope = slope;
+            clear();
+        }
+
+        private void clear()
+        {
+            start = count = rejectedInARow = 0;
+            fitted = false;
             intercept = 0;
             frameOrigin = 0;
         }
@@ -130,11 +157,11 @@ namespace Offbeat.Core.Audio
         {
             var (timeOrigin, origin) = newest();
             frameOrigin = origin;
+            fitted = true;
 
             if (count == 1)
             {
                 intercept = timeOrigin;
-                IsReady = true;
                 return;
             }
 
@@ -153,8 +180,8 @@ namespace Offbeat.Core.Audio
             double n = count;
             double varX = sxx - sx * sx / n;
 
-            // Until the frames span a meaningful range, keep the nominal rate and only fit the offset.
-            double newSlope = varX > 0 && frameSpan() >= readySpanFrames ? (sxy - sx * sy / n) / varX : nominalNanosPerFrame;
+            // Measure the rate once the frames span enough audio; until then use the rate from before a reset, or nominal.
+            double newSlope = varX > 0 && rateMeasured ? (sxy - sx * sy / n) / varX : knownSlope ?? nominalNanosPerFrame;
 
             // A real device is within a fraction of a percent of nominal; anything else is bad data.
             if (Math.Abs(newSlope / nominalNanosPerFrame - 1) > 0.01)
@@ -162,7 +189,6 @@ namespace Offbeat.Core.Audio
 
             slope = newSlope;
             intercept = timeOrigin + (sy - slope * sx) / n;
-            IsReady = true;
         }
     }
 }
