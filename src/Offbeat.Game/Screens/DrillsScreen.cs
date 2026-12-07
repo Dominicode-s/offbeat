@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Offbeat.Core.Drills;
 using Offbeat.Core.Scoring;
 using Offbeat.Game.Audio;
@@ -171,13 +172,15 @@ namespace Offbeat.Game.Screens
                 return;
             }
 
-            editor.Load(spec);
-            od.Current = drill.OverallDifficulty;
-            if (od.Current != drill.OverallDifficulty)
+            // Checked before changing anything, so a drill that can't be played ranked leaves setup as it was.
+            if (od.Options.All(o => o != drill.OverallDifficulty))
             {
                 message.Text = $"That drill is ranked at OD {drill.OverallDifficulty.ToString(CultureInfo.InvariantCulture)}, which this version can't set.";
                 return;
             }
+
+            editor.Load(spec);
+            od.Current = drill.OverallDifficulty;
 
             Ranked = drill;
             rankedSpec = spec;

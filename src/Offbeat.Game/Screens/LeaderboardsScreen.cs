@@ -246,7 +246,13 @@ namespace Offbeat.Game.Screens
                 ? $"Nobody's on this board yet ({scopeName}). Play the drill to be first."
                 : $"{board.Total.ToString("N0", invariant)} {(board.Total == 1 ? "player" : "players")} {scopeName}.";
 
-            if (board.Total == 0)
+            // Paging first: even a page that came back empty (the board shrank) needs a way back.
+            if (board.Page > 1)
+                paging.Add(new OffbeatButton("Previous", () => { page--; refresh(); }));
+            if ((long)board.Page * board.PageSize < board.Total)
+                paging.Add(new OffbeatButton("Next", () => { page++; refresh(); }));
+
+            if (board.Entries.Count == 0 && board.Me == null)
                 return;
 
             var spec = drill.TryReadSpec();
@@ -260,11 +266,6 @@ namespace Offbeat.Game.Screens
                 table.Add(new Box { RelativeSizeAxes = Axes.X, Height = 1, Colour = OffbeatColours.RULE, Margin = new MarginPadding { Vertical = 6 } });
                 table.Add(row(me, spec, mine: true));
             }
-
-            if (board.Page > 1)
-                paging.Add(new OffbeatButton("Previous", () => { page--; refresh(); }));
-            if ((long)board.Page * 50 < board.Total)
-                paging.Add(new OffbeatButton("Next", () => { page++; refresh(); }));
         }
 
         /// <summary>A row: rank, player, the drill's result, UR, date, and follow (signed in).</summary>

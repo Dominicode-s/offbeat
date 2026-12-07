@@ -25,10 +25,11 @@ namespace Offbeat.Server.Boards
     /// <param name="Total">Players on the board.</param>
     /// <param name="Entries">This page, best first.</param>
     /// <param name="Me">The viewer's own entry, wherever it is (null if they're not on the board or not signed in).</param>
-    public sealed record Board(long DrillId, string Title, string Scope, string? Filter, int Page, long Total, IReadOnlyList<BoardEntry> Entries, BoardEntry? Me);
+    /// <param name="PageSize">Entries a page.</param>
+    public sealed record Board(long DrillId, string Title, string Scope, string? Filter, int Page, int PageSize, long Total, IReadOnlyList<BoardEntry> Entries, BoardEntry? Me);
 
     /// <summary>
-    /// Leaderboards for ranked drills: each player's best finished, unflagged run, ranked as the client ranks personal bests
+    /// Leaderboards for ranked drills (and ones no longer ranked, such as past weekly challenges: their boards stay readable): each player's best finished, unflagged run, ranked as the client ranks personal bests
     /// (DrillSummary.Compare): taps per second for speed tests; top BPM then that set's UR for ladders; keyed accuracy then
     /// UR for lenient alternate checks; accuracy then UR otherwise. An earlier run wins a tie.
     /// </summary>
@@ -38,10 +39,10 @@ namespace Offbeat.Server.Boards
 
         public static void Map(IEndpointRouteBuilder app)
         {
-            app.MapGet("/v1/leaderboards/{drillId:long}", board);
-            app.MapGet("/v1/friends", listFriends);
-            app.MapPut("/v1/friends/{playerId:long}", follow);
-            app.MapDelete("/v1/friends/{playerId:long}", unfollow);
+            app.MapGet("/v1/leaderboards/{drillId:long}", board).RequireRateLimiting(RateLimits.READS);
+            app.MapGet("/v1/friends", listFriends).RequireRateLimiting(RateLimits.READS);
+            app.MapPut("/v1/friends/{playerId:long}", follow).RequireRateLimiting(RateLimits.READS);
+            app.MapDelete("/v1/friends/{playerId:long}", unfollow).RequireRateLimiting(RateLimits.READS);
         }
 
         /// <summary>The ranking keys for a drill: fixed SQL from a whitelist, chosen by the drill's kind.</summary>
@@ -133,9 +134,10 @@ namespace Offbeat.Server.Boards
                     SELECT DISTINCT ON (user_id) * FROM eligible ORDER BY user_id, {order}
                 ),
                 ranked AS (
-                    SELECT best.*, row_number() OVER (ORDER BY {order}) AS rank, count(*) OVER () AS total FROM best
-                )
-                SELECT ranked.rank, ranked.total, u.id, u.osu_id, u.username, u.country, u.global_rank, ranked.id, ranked.accuracy,
+                    SELECT best.*, row_number() OVER (ORDER BY {order}) AS rank FROM best
+                ),
+                total AS (SELECT count(*) AS n FROM best)
+                SELECT ranked.rank, (SELECT n FROM total), u.id, u.osu_id, u.username, u.country, u.global_rank, ranked.id, ranked.accuracy,
                        ranked.keyed_accuracy, ranked.unstable_rate, ranked.taps_per_second, ranked.top_bpm, ranked.top_set_ur, ranked.submitted_at
                 FROM ranked JOIN users u ON u.id = ranked.user_id
                 WHERE ranked.rank > $4 AND ranked.rank <= $5 OR ranked.user_id = $2
@@ -173,7 +175,27 @@ namespace Offbeat.Server.Boards
                 }
             }
 
-            return Results.Ok(new Board(drillId, title, scope, filter, pageNumber, total, entries, mine));
+            // A page past the end has no rows to read the total from: count it on its own.
+            if (entries.Count == 0 && mine == null)
+                total = await countAsync(database, sql, drillId, me?.Id ?? -1L, filterValue, cancellation).ConfigureAwait(false);
+
+            return Results.Ok(new Board(drillId, title, scope, filter, pageNumber, PAGE_SIZE, total, entries, mine));
+        }
+
+        /// <summary>Players on the board, for a page with no rows: the same query, counted.</summary>
+        private static async Task<long> countAsync(NpgsqlDataSource database, string boardSql, long drillId, long me, object? filterValue, CancellationToken cancellation)
+        {
+            // Everything up to the final SELECT is the same set of CTEs.
+            string ctes = boardSql[..boardSql.IndexOf("SELECT ranked.rank", StringComparison.Ordinal)];
+            await using var command = database.CreateCommand(ctes + "SELECT n FROM total WHERE $4::bigint IS NOT NULL AND $5::bigint IS NOT NULL");
+            command.Parameters.Add(new NpgsqlParameter { Value = drillId });
+            command.Parameters.Add(new NpgsqlParameter { Value = me });
+            command.Parameters.Add(filterValue is int number
+                ? new NpgsqlParameter { Value = number, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer }
+                : new NpgsqlParameter { Value = filterValue ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
+            command.Parameters.Add(new NpgsqlParameter { Value = 0L });
+            command.Parameters.Add(new NpgsqlParameter { Value = 0L });
+            return (long)(await command.ExecuteScalarAsync(cancellation).ConfigureAwait(false) ?? 0L);
         }
 
         private static async Task<IResult> listFriends(HttpContext context, NpgsqlDataSource database, CancellationToken cancellation)

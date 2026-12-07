@@ -13,6 +13,7 @@ namespace Offbeat.Server
         public const string AUTH_START = "auth-start";
         public const string AUTH_POLL = "auth-poll";
         public const string RUNS = "runs";
+        public const string READS = "reads";
 
         /// <summary>Submissions an hour from one address: several players sharing a connection, playing flat out.</summary>
         public const int RUNS_PER_ADDRESS_PER_HOUR = 600;
@@ -25,6 +26,9 @@ namespace Offbeat.Server
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             o.AddPolicy(AUTH_START, context => perAddress(context, 10));
             o.AddPolicy(AUTH_POLL, context => perAddress(context, 120));
+
+            // Leaderboards and following: plenty for browsing, not for scraping or hammering the database.
+            o.AddPolicy(READS, context => perAddress(context, 240));
 
             // Submissions: per address here (a made-up header can't make a new bucket); per player is checked in the endpoint.
             o.AddPolicy(RUNS, context => RateLimitPartition.GetFixedWindowLimiter(

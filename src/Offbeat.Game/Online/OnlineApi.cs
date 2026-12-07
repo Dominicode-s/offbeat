@@ -39,7 +39,7 @@ namespace Offbeat.Game.Online
                                     double TapsPerSecond, double TopBpm, double TopSetUnstableRate, DateTimeOffset SubmittedAt);
 
     /// <summary>A page of a leaderboard, and where the viewer stands on it.</summary>
-    public sealed record Board(long DrillId, string Title, string Scope, string? Filter, int Page, long Total, IReadOnlyList<BoardEntry> Entries, BoardEntry? Me);
+    public sealed record Board(long DrillId, string Title, string Scope, string? Filter, int Page, int PageSize, long Total, IReadOnlyList<BoardEntry> Entries, BoardEntry? Me);
 
     /// <summary>What the server made of a submitted run: "ok", or "flagged" (kept for a person to review).</summary>
     public sealed record SubmittedRun(long RunId, string Status, IReadOnlyList<string> Flags, double Accuracy, double UnstableRate, double TapsPerSecond, double TopBpm);
@@ -184,6 +184,21 @@ namespace Offbeat.Game.Online
 
         public void Dispose() => http.Dispose();
 
+        /// <summary>The server's own explanation (RFC 7807 problem details' "detail"), if it gave one.</summary>
+        private static async Task<string?> problemDetail(HttpResponseMessage response, CancellationToken cancellation)
+        {
+            try
+            {
+                string body = await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false);
+                using var json = System.Text.Json.JsonDocument.Parse(body);
+                return json.RootElement.TryGetProperty("detail", out var detail) && detail.GetString() is { Length: > 0 and < 300 } text ? text : null;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
+
         private const string already = "already submitted";
 
         private async Task<T> send<T>(HttpRequestMessage request, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken cancellation,
@@ -207,7 +222,7 @@ namespace Offbeat.Game.Online
                     if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge)
                         throw new OnlineException("The server doesn't take that (any more).") { Permanent = true };
                     if (response.StatusCode == HttpStatusCode.BadRequest)
-                        throw new OnlineException("The server didn't accept that. Try again.");
+                        throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "The server didn't accept that. Try again.");
                     if (!response.IsSuccessStatusCode)
                         throw new OnlineException($"The server answered {(int)response.StatusCode}.");
 

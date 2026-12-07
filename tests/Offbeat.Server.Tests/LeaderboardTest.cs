@@ -187,6 +187,12 @@ namespace Offbeat.Server.Tests
             var second = await get(client, $"/v1/leaderboards/{world.StreamDrill}?page=2");
             Assert.That(second.Entries.Select(e => e.Rank), Is.EqualTo(Enumerable.Range(51, 6).Select(i => (long)i)));
             Assert.That(second.Entries[^1].Player.Id, Is.EqualTo(me));
+
+            using var anonymous = world.Server.CreateClient();
+            var past = await get(anonymous, $"/v1/leaderboards/{world.StreamDrill}?page=3");
+            Assert.That(past.Entries, Is.Empty);
+            Assert.That(past.Total, Is.EqualTo(56), "past the end, the total is still right");
+            Assert.That(past.PageSize, Is.EqualTo(BoardEndpoints.PAGE_SIZE));
         }
 
         [Test]

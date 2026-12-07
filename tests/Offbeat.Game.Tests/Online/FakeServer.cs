@@ -14,7 +14,7 @@ namespace Offbeat.Game.Tests.Online
         public const string CODE = "the-code";
         /// <summary>A board of two, with the viewer (player 7) 120th, off the page.</summary>
         public const string BOARD = """
-            {"drillId":3,"title":"Stream","scope":"global","filter":null,"page":1,"total":120,
+            {"drillId":3,"title":"Stream","scope":"global","filter":null,"page":1,"pageSize":50,"total":120,
              "entries":[
                {"rank":1,"player":{"id":1,"osuId":11,"username":"best","country":"KR","globalRank":5},"runId":10,"accuracy":1,"keyedAccuracy":1,"unstableRate":60,"tapsPerSecond":0,"topBpm":0,"topSetUnstableRate":0,"submittedAt":"2026-12-01T10:00:00Z"},
                {"rank":2,"player":{"id":2,"osuId":12,"username":"second","country":"GB","globalRank":50},"runId":11,"accuracy":0.99,"keyedAccuracy":0.99,"unstableRate":70,"tapsPerSecond":0,"topBpm":0,"topSetUnstableRate":0,"submittedAt":"2026-12-02T10:00:00Z"}],
