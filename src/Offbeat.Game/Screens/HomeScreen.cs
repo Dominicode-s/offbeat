@@ -56,8 +56,7 @@ namespace Offbeat.Game.Screens
         {
             base.Update();
 
-            // Precise input is "live" once the source has produced anything at all (any key, button or mouse move).
-            inputStat.Value = timedInput.Stats.Received > 0 ? "Precise" : "Waiting for input";
+            inputStat.Value = timedInput.IsPrecise ? "Precise" : "Standard (no raw input)";
 
             var current = metronome.Metronome;
             audioStat.Value = current == null ? "Unavailable"

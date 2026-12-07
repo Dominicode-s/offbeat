@@ -38,7 +38,7 @@ namespace Offbeat.Game.Screens
                 {
                     row(clockResolution = new Stat("Clock resolution"), clockCost = new Stat("Clock read cost")),
                     row(inputQueued = new Stat("Input events"), inputDropped = new Stat("Dropped"), inputGc = new Stat("Possibly late (GC)")),
-                    row(audioRate = new Stat("Audio rate"), audioDrift = new Stat("Device drift"), audioError = new Stat("Worst clock error")),
+                    row(audioRate = new Stat("Audio rate"), audioDrift = new Stat("Device drift"), audioError = new Stat("Worst clock bias")),
                 },
             };
         }
@@ -74,7 +74,7 @@ namespace Offbeat.Game.Screens
             var audio = current.Stats;
             audioRate.Value = $"{audio.MeasuredSampleRate:0.00} Hz";
             audioDrift.Value = $"{(audio.MeasuredSampleRate / audio.SampleRate - 1) * 1e6:+0.0;-0.0} ppm";
-            audioError.Value = $"{audio.WorstErrorNanos / 1e6:0.00} ms";
+            audioError.Value = $"{audio.WorstBiasNanos / 1e6:0.00} ms";
         }
 
         private static FillFlowContainer row(params Drawable[] stats) => new FillFlowContainer
