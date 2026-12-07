@@ -52,6 +52,9 @@ namespace Offbeat.Game.Screens
         private SpriteText description = null!, keys = null!, message = null!;
         private DrillSpec spec = null!;
 
+        /// <summary>The results of the last drill, while shown.</summary>
+        public DrillResults? Results { get; private set; }
+
         /// <summary>The player of the drill in progress or just finished.</summary>
         public DrillPlayer? Player { get; private set; }
 
@@ -175,13 +178,7 @@ namespace Offbeat.Game.Screens
                 Spacing = new osuTK.Vector2(0, 32),
                 Children = new Drawable[]
                 {
-                    new SpriteText
-                    {
-                        Text = run.Completed ? run.Spec.Describe() : run.Spec.Describe() + " (stopped)",
-                        Font = OffbeatFont.Sans(OffbeatFont.LEAD),
-                        Colour = OffbeatColours.MUTED,
-                    },
-                    stats(run),
+                    Results = new DrillResults(run, Player!.Settings.Keys),
                     new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
@@ -204,44 +201,6 @@ namespace Offbeat.Game.Screens
             summary.FadeIn(TRANSITION_MS);
             Scroll.ScrollToStart(false);
         }
-
-        private static FillFlowContainer stats(DrillRun run)
-        {
-            var flow = new FillFlowContainer
-            {
-                AutoSizeAxes = Axes.Both,
-                Direction = FillDirection.Horizontal,
-                Spacing = new osuTK.Vector2(64, 0),
-            };
-
-            if (run.Spec is SpeedTestDrill)
-            {
-                var taps = run.Sets.Count > 0 ? run.Sets[0].Judge.Taps : Array.Empty<DrillTap>();
-                double seconds = taps.Count > 1 ? taps[^1].TimeNanos / 1e9 : 0;
-                flow.Add(stat("Taps", taps.Count.ToString(CultureInfo.InvariantCulture), highlighted: true));
-                flow.Add(stat("Taps per second", seconds > 0 ? (taps.Count / seconds).ToString("0.0", CultureInfo.InvariantCulture) : "–"));
-                flow.Add(stat("BPM (1/4)", seconds > 0 ? (taps.Count / seconds * 15).ToString("0", CultureInfo.InvariantCulture) : "–"));
-                return flow;
-            }
-
-            if (run.Sets.Count == 0)
-                return flow;
-
-            var last = run.Sets[^1].Judge.Stats;
-
-            if (run.Spec is BpmLadderDrill ladder)
-                flow.Add(stat("Highest set", $"{ladder.SetBpm(run.Sets[^1].Set).ToString("0.#", CultureInfo.InvariantCulture)} BPM", highlighted: true));
-
-            flow.Add(stat("Accuracy", (last.Accuracy * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%", highlighted: run.Spec is not BpmLadderDrill));
-            flow.Add(stat("Unstable rate", last.UnstableRate.ToString("0", CultureInfo.InvariantCulture)));
-            flow.Add(stat("Mean error", last.MeanErrorMs.ToString("+0.0;−0.0;0.0", CultureInfo.InvariantCulture) + " ms"));
-            flow.Add(stat("Max combo", last.MaxCombo.ToString(CultureInfo.InvariantCulture) + "×"));
-            flow.Add(stat("300 / 100 / 50 / miss", $"{last.Great} / {last.Ok} / {last.Meh} / {last.Miss}"));
-            return flow;
-        }
-
-        private static Stat stat(string label, string value, bool highlighted = false) =>
-            new Stat(label) { Value = value, Highlighted = highlighted };
 
         private void showSetup()
         {

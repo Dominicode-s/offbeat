@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using Offbeat.Core.Drills;
+
+namespace Offbeat.Core.Tests.Drills
+{
+    [TestFixture]
+    public class DrillAnalysisTest
+    {
+        private const long ms = 1_000_000;
+        private static readonly HitWindows od8 = new HitWindows(8);
+
+        private static DrillAnalysis play(DrillChart chart, IEnumerable<DrillTap> taps) =>
+            DrillAnalysis.Of(new DrillSetRun(0, chart, DrillJudge.Replay(chart, od8, taps)));
+
+        private static DrillChart stream(int notes, double bpm = 120) => new StreamDrill { Bpm = bpm, Notes = notes, TapStyle = TapStyle.Any }.Generate();
+
+        [Test]
+        public void TestEarlyLateSplit()
+        {
+            // 120 BPM: notes 125 ms apart. Errors: −10, +20, −4, +6, 0.
+            long[] errors = { -10, 20, -4, 6, 0 };
+            var chart = stream(5);
+            var analysis = play(chart, chart.Notes.Select((n, i) => new DrillTap(n.TimeNanos + errors[i] * ms, TapKey.Primary)));
+
+            Assert.That(analysis.EarlyHits, Is.EqualTo(2));
+            Assert.That(analysis.LateHits, Is.EqualTo(2), "exactly on time is neither");
+            Assert.That(analysis.EarlyMeanMs, Is.EqualTo(-7));
+            Assert.That(analysis.LateMeanMs, Is.EqualTo(13));
+        }
+
+        [Test]
+        public void TestErrorOverTimeShowsFatigue()
+        {
+            // 128 notes: steady for the first half, then wobbling ±20 ms.
+            var chart = stream(128, bpm: 150);
+            var analysis = play(chart, chart.Notes.Select((n, i) =>
+                new DrillTap(n.TimeNanos + (i < 64 ? 0 : (i % 2 == 0 ? 20 : -20)) * ms, TapKey.Primary)));
+
+            Assert.That(analysis.OverTime, Has.Count.EqualTo(16), "128 notes in windows of 8");
+            Assert.That(analysis.OverTime.All(w => w.Notes == 8));
+            Assert.That(analysis.OverTime[0].UnstableRate, Is.Zero);
+            Assert.That(analysis.OverTime[15].UnstableRate, Is.EqualTo(200).Within(1e-9));
+            Assert.That(analysis.OverTime[15].StartNanos, Is.EqualTo(chart.Notes[120].TimeNanos));
+            Assert.That(analysis.UnstableRateDrift, Is.EqualTo(200).Within(1e-9));
+        }
+
+        [Test]
+        public void TestWindowsCoverEveryNoteOnce()
+        {
+            var chart = stream(31);
+            var analysis = play(chart, chart.Notes.Select(n => new DrillTap(n.TimeNanos, TapKey.Primary)));
+
+            Assert.That(analysis.OverTime.Sum(w => w.Notes), Is.EqualTo(31));
+            Assert.That(analysis.OverTime.Select(w => w.FirstNote), Is.EqualTo(new[] { 0, 8, 16, 24 }), "at least 8 notes each");
+            Assert.That(analysis.OverTime[^1].Notes, Is.EqualTo(7));
+            Assert.That(analysis.UnstableRateDrift, Is.Null, "quarters of 7 hits: too few to say");
+        }
+
+        [Test]
+        public void TestMissesStayOutOfTheTimingButCountInWindows()
+        {
+            var chart = stream(16);
+            var analysis = play(chart, chart.Notes.Where((n, i) => i >= 8).Select(n => new DrillTap(n.TimeNanos + 5 * ms, TapKey.Primary)));
+
+            Assert.That(analysis.OverTime[0].Hits, Is.Zero);
+            Assert.That(analysis.OverTime[0].MeanErrorMs, Is.Zero);
+            Assert.That(analysis.OverTime[1].Hits, Is.EqualTo(8));
+            Assert.That(analysis.OverTime[1].MeanErrorMs, Is.EqualTo(5));
+        }
+
+        [Test]
+        public void TestKeyBalance()
+        {
+            var chart = stream(6);
+            // Primary 5 ms early, secondary 15 ms late, alternating; plus one stray primary press after the end.
+            var taps = chart.Notes.Select((n, i) => i % 2 == 0 ? new DrillTap(n.TimeNanos - 5 * ms, TapKey.Primary) : new DrillTap(n.TimeNanos + 15 * ms, TapKey.Secondary))
+                            .Append(new DrillTap(chart.DurationNanos + 900 * ms, TapKey.Primary));
+            var analysis = play(chart, taps);
+
+            Assert.That(analysis.Primary, Is.EqualTo(new KeyUsage(4, 3, -5)));
+            Assert.That(analysis.Secondary, Is.EqualTo(new KeyUsage(3, 3, 15)));
+        }
+
+        [Test]
+        public void TestChatterIsSameKeyWithinTenMilliseconds()
+        {
+            var chart = stream(4);
+            var taps = new[]
+            {
+                new DrillTap(0, TapKey.Primary),
+                new DrillTap(4 * ms, TapKey.Primary), // chatter
+                new DrillTap(6 * ms, TapKey.Secondary), // other key: not chatter
+                new DrillTap(125 * ms, TapKey.Secondary),
+                new DrillTap(135 * ms, TapKey.Secondary), // exactly 10 ms: not chatter
+                new DrillTap(250 * ms, TapKey.Primary),
+                new DrillTap(259 * ms, TapKey.Primary), // chatter
+            };
+
+            Assert.That(play(chart, taps).ChatterTaps, Is.EqualTo(new[] { 1, 6 }));
+        }
+
+        [Test]
+        public void TestSpeed()
+        {
+            var chart = new SpeedTestDrill { Seconds = 10 }.Generate();
+            var taps = Enumerable.Range(0, 51).Select(i => new DrillTap(i * 100 * ms, (TapKey)(i % 2)));
+            var analysis = play(chart, taps);
+
+            Assert.That(analysis.Speed, Is.EqualTo((51, 5.0, 10.0)), "51 taps over 5 s: 50 intervals, 10 per second");
+            Assert.That(analysis.OverTime, Is.Empty);
+        }
+
+        [Test]
+        public void TestEmptyRun()
+        {
+            var chart = stream(4);
+            var analysis = play(chart, Array.Empty<DrillTap>());
+
+            Assert.That(analysis.Stats.Miss, Is.EqualTo(4));
+            Assert.That(analysis.EarlyHits + analysis.LateHits, Is.Zero);
+            Assert.That(analysis.Primary, Is.EqualTo(new KeyUsage(0, 0, 0)));
+            Assert.That(analysis.Speed, Is.EqualTo((0, 0.0, 0.0)));
+        }
+    }
+}

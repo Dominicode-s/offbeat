@@ -18,11 +18,15 @@ namespace Offbeat.Core.Drills
     {
         /// <summary>Whether the ladder carries on after a set: its UR stayed under the limit and at most a tenth of its notes were missed.</summary>
         /// <remarks>The miss limit stops a ladder climbing on the low UR of the few notes hit by someone who's stopped tapping.</remarks>
-        public static bool LadderContinues(BpmLadderDrill ladder, int set, DrillStats stats)
+        public static bool LadderContinues(BpmLadderDrill ladder, int set, DrillStats stats) =>
+            set + 1 < ladder.MaxSets && LadderCleared(ladder, stats);
+
+        /// <summary>Whether a ladder set met the bar: UR under the limit and at most a tenth of its notes missed.</summary>
+        public static bool LadderCleared(BpmLadderDrill ladder, DrillStats stats)
         {
             ArgumentNullException.ThrowIfNull(ladder);
             int notes = stats.Great + stats.Ok + stats.Meh + stats.Miss;
-            return set + 1 < ladder.MaxSets && notes > 0 && stats.Miss * 10 <= notes && stats.UnstableRate <= ladder.MaxUnstableRate;
+            return notes > 0 && stats.Miss * 10 <= notes && stats.UnstableRate <= ladder.MaxUnstableRate;
         }
 
         /// <summary>The tempo the metronome plays for a chart (a ramping drill plays its starting tempo, silently).</summary>
