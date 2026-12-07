@@ -27,6 +27,11 @@ namespace Offbeat.Game
         /// <summary>The rail destination to open first, by title (case-insensitive); Home if null or unknown.</summary>
         public string? InitialScreen { get; init; }
 
+        /// <summary>Where the session token is kept: Windows Credential Manager from the desktop host, memory otherwise.</summary>
+        public Online.ICredentialStore Credentials { get; init; } = new Online.MemoryCredentialStore();
+
+        private Online.Account account = null!;
+
         public OffbeatGame()
             : this(NullTimedInputSource.INSTANCE)
         {
@@ -43,6 +48,7 @@ namespace Offbeat.Game
             dependencies.Cache(timedInput);
             dependencies.Cache(metronome);
             dependencies.Cache(outputMonitor);
+            dependencies.Cache(account = new Online.Account(Credentials));
             return dependencies;
         }
 
@@ -67,11 +73,12 @@ namespace Offbeat.Game
 
             // The input pump and metronome host first: children update in order, so this frame's input events are
             // delivered before any screen's Update runs.
-            Children = new Drawable[] { timedInput, metronome, outputMonitor, shell = new OffbeatShell() };
+            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, shell = new OffbeatShell() };
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());
             shell.AddDestination("Drills", () => new DrillsScreen());
             shell.AddDestination("Progress", () => new ProgressScreen());
+            shell.AddDestination("Account", () => new AccountScreen());
             shell.AddDestination("Timing", () => new TimingScreen());
         }
 

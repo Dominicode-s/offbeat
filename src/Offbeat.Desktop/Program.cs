@@ -37,6 +37,7 @@ namespace Offbeat.Desktop
             using RawInputListener? listener = startInput();
             using OffbeatGame game = new OffbeatGame(listener ?? (ITimedInputSource)NullTimedInputSource.INSTANCE)
             {
+                Credentials = OperatingSystem.IsWindows() ? new Online.WindowsCredentialStore() : new Offbeat.Game.Online.MemoryCredentialStore(),
                 InitialScreen = Array.Find(args, a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase))?["--screen=".Length..],
             };
             host.Run(game);

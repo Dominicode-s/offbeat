@@ -30,6 +30,22 @@ Everything is in the `Offbeat` section, so as environment variables:
 | `Offbeat__TrustedProxies__0`, `__1`… | Reverse proxy addresses or networks (CIDR) whose forwarded headers are believed. None: nobody's. |
 | `Offbeat__MinimumClientVersion` | Oldest client allowed to submit runs; empty for any. |
 | `Offbeat__MigrateOnStart` | `false` to skip migrating on start-up (tests). |
+| `Offbeat__PublicUrl` | How players reach the server, e.g. `https://offbeat.example.com`. Needed for sign-in. |
+| `Offbeat__OsuClientId`, `Offbeat__OsuClientSecret` | The osu! OAuth application's (see below). The secret never leaves the server. |
+
+## osu! sign-in
+
+1. At https://osu.ppy.sh/home/account/edit#oauth, create an OAuth application whose callback URL is exactly
+   `{PublicUrl}/v1/auth/callback`.
+2. Put its client ID and secret in `deploy/.env` (`OSU_CLIENT_ID`, `OSU_CLIENT_SECRET`) with `PUBLIC_URL`, and restart.
+3. In Offbeat, Account → enter the server's address → Sign in with osu!.
+
+How it works: the client asks the server to start a sign-in and gets a secret login ID back; it opens osu! in the browser;
+osu! sends the player to the server's callback, which swaps the code for a token, reads who they are (`/me`, the
+always-granted `identify` scope), revokes osu!'s token (identity is all it needs) and records the player; the client,
+polling with its secret, collects a session token once. Session tokens last 180 days from their last use, are stored only
+as SHA-256 hashes, and are kept on the client in Windows Credential Manager. Starting sign-ins is limited to 10 a minute
+per address.
 
 ## Endpoints
 
@@ -37,6 +53,11 @@ Everything is in the `Offbeat` section, so as environment variables:
 |---|---|
 | `GET /healthz` | 200 when the database answers, 503 when it doesn't. |
 | `GET /v1/version` | The server's version, the newest drill generator and tap log versions it can re-score, and the minimum client version. |
+| `POST /v1/auth/start` | Starts a sign-in: `{loginId, authorizeUrl, pollIntervalSeconds, expiresInSeconds}`. |
+| `GET /v1/auth/callback` | Where osu! sends the player back (a plain page for the browser). |
+| `POST /v1/auth/poll` | `{loginId}` → `pending`, `complete` (session token and player, once), `failed`, or 404 when expired. |
+| `GET /v1/me` | The signed-in player (`Authorization: Bearer {token}`). |
+| `POST /v1/auth/logout` | Ends the session. |
 
 ## Developing
 

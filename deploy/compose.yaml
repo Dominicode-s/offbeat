@@ -35,6 +35,10 @@ services:
       # network's gateway, fixed below; a proxy in its own container on this network needs its address here instead.
       Offbeat__TrustedProxies__0: ${TRUSTED_PROXY:-172.30.0.1}
       Offbeat__MinimumClientVersion: ${MINIMUM_CLIENT_VERSION:-}
+      # osu! sign-in: leave empty to run without it (leaderboards then can't take submissions).
+      Offbeat__PublicUrl: ${PUBLIC_URL:-}
+      Offbeat__OsuClientId: ${OSU_CLIENT_ID:-}
+      Offbeat__OsuClientSecret: ${OSU_CLIENT_SECRET:-}
     ports:
       - "127.0.0.1:8080:8080"
 
