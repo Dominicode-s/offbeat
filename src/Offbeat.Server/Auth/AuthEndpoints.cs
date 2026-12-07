@@ -52,10 +52,11 @@ namespace Offbeat.Server.Auth
             string loginId = Secrets.New();
             string state = Secrets.New();
 
-            await using (var command = database.CreateCommand("""
-                DELETE FROM login_attempts WHERE expires_at < now();
-                INSERT INTO login_attempts (id_hash, state, expires_at) VALUES ($1, $2, now() + $3);
-                """))
+            // (One statement per command: Npgsql's positional parameters don't allow several.)
+            await using (var cleanup = database.CreateCommand("DELETE FROM login_attempts WHERE expires_at < now()"))
+                await cleanup.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false);
+
+            await using (var command = database.CreateCommand("INSERT INTO login_attempts (id_hash, state, expires_at) VALUES ($1, $2, now() + $3)"))
             {
                 command.Parameters.Add(new NpgsqlParameter { Value = Secrets.Hash(loginId) });
                 command.Parameters.Add(new NpgsqlParameter { Value = state });
@@ -170,15 +171,18 @@ namespace Offbeat.Server.Auth
             string session = Secrets.New();
             PlayerInfo player;
 
-            await using (var create = new NpgsqlCommand("""
-                INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + $3);
-                SELECT id, osu_id, username, country, global_rank FROM users WHERE id = $2;
-                """, connection, transaction))
+            await using (var create = new NpgsqlCommand("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + $3)", connection, transaction))
             {
                 create.Parameters.Add(new NpgsqlParameter { Value = Secrets.Hash(session) });
                 create.Parameters.Add(new NpgsqlParameter { Value = userId!.Value });
                 create.Parameters.Add(new NpgsqlParameter { Value = SESSION_LIFETIME });
-                await using var reader = await create.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+                await create.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false);
+            }
+
+            await using (var read = new NpgsqlCommand("SELECT id, osu_id, username, country, global_rank FROM users WHERE id = $1", connection, transaction))
+            {
+                read.Parameters.Add(new NpgsqlParameter { Value = userId.Value });
+                await using var reader = await read.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
                 await reader.ReadAsync(cancellation).ConfigureAwait(false);
                 player = ReadPlayer(reader);
             }
