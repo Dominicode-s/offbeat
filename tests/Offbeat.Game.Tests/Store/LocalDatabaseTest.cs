@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using Offbeat.Game.Store;
@@ -113,6 +114,146 @@ namespace Offbeat.Game.Tests.Store
             Assert.That(pragma(db, "journal_mode"), Is.EqualTo("wal"));
             Assert.That(pragma(db, "foreign_keys"), Is.EqualTo(1L));
         }
+
+        [Test]
+        public void TestConcurrentFirstOpenMigratesOnce()
+        {
+            // Two instances starting at once (e.g. a double-click): one migrates, the other sees it done.
+            string[] slow = { "CREATE TABLE a (x INTEGER) STRICT; WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000) INSERT INTO a SELECT i FROM n;" };
+            Exception? failure = null;
+
+            var threads = new System.Threading.Thread[2];
+            for (int i = 0; i < threads.Length; i++)
+            {
+                threads[i] = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        using var db = LocalDatabase.Open(path, slow);
+                    }
+                    catch (Exception e)
+                    {
+                        failure = e;
+                    }
+                });
+                threads[i].Start();
+            }
+
+            foreach (var t in threads)
+                t.Join();
+
+            Assert.That(failure, Is.Null);
+            using var check = LocalDatabase.Open(path, slow);
+            Assert.That(count(check, "a"), Is.EqualTo(200000), "the migration ran exactly once");
+        }
+
+        [Test]
+        public void TestTableRebuildKeepsChildRows()
+        {
+            // SQLite's documented way to change a column: rebuild the table. With foreign keys on during the migration,
+            // dropping the parent would cascade-delete its children.
+            string[] v1 =
+            {
+                "CREATE TABLE parent (id INTEGER PRIMARY KEY) STRICT; CREATE TABLE child (parent_id INTEGER NOT NULL REFERENCES parent (id) ON DELETE CASCADE) STRICT;",
+            };
+            string[] v2 =
+            {
+                v1[0],
+                "CREATE TABLE parent_new (id INTEGER PRIMARY KEY, name TEXT) STRICT; INSERT INTO parent_new (id) SELECT id FROM parent; DROP TABLE parent; ALTER TABLE parent_new RENAME TO parent;",
+            };
+
+            using (var db = LocalDatabase.Open(path, v1))
+            {
+                exec(db, "INSERT INTO parent (id) VALUES (1); INSERT INTO child (parent_id) VALUES (1);");
+            }
+
+            using (var db = LocalDatabase.Open(path, v2))
+                Assert.That(count(db, "child"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TestMigrationBreakingForeignKeysIsRejected()
+        {
+            string[] v1 = { "CREATE TABLE parent (id INTEGER PRIMARY KEY) STRICT; CREATE TABLE child (parent_id INTEGER NOT NULL REFERENCES parent (id)) STRICT;" };
+            string[] v2 = { v1[0], "INSERT INTO child (parent_id) VALUES (42);" };
+
+            using (LocalDatabase.Open(path, v1))
+            {
+            }
+
+            Assert.Throws<InvalidOperationException>(() => LocalDatabase.Open(path, v2).Dispose());
+            using var db = LocalDatabase.Open(path, v1);
+            Assert.That(count(db, "child"), Is.Zero, "rolled back");
+        }
+
+        [Test]
+        public void TestMigrationWithItsOwnCommitIsRejected()
+        {
+            string[] bad = { "CREATE TABLE a (x INTEGER) STRICT; COMMIT; CREATE TABLE b (y INTEGER) STRICT;" };
+            Assert.Throws(Is.InstanceOf<Exception>(), () => LocalDatabase.Open(path, bad).Dispose());
+        }
+
+        [Test]
+        public void TestUseAfterDisposeThrowsObjectDisposed()
+        {
+            var db = LocalDatabase.Open(path);
+            db.Dispose();
+            db.Dispose(); // twice is fine
+
+            Assert.Throws<ObjectDisposedException>(() => db.GetSetting("k"));
+        }
+
+        [Test]
+        public void TestCorruptFileIsSetAsideForApp()
+        {
+            File.WriteAllText(path, "this is not a database, just some text that is long enough to look like a header....");
+
+            using var db = LocalDatabase.OpenForApp(path);
+
+            Assert.That(db.IsTemporary, Is.False);
+            Assert.That(db.Problem, Does.Contain("set aside"));
+            Assert.That(Directory.GetFiles(directory, LocalDatabase.FILE_NAME + ".corrupt-*"), Has.Length.EqualTo(1));
+            db.SetSetting("k", "v");
+            Assert.That(db.GetSetting("k"), Is.EqualTo("v"), "the fresh database works");
+        }
+
+        [Test]
+        public void TestNewerDatabaseFallsBackToTemporaryForApp()
+        {
+            using (var newer = LocalDatabase.Open(path, new string[Migrations.ALL.Length + 1].Select(_ => "SELECT 1;").ToArray()))
+            {
+            }
+
+            using var db = LocalDatabase.OpenForApp(path);
+
+            Assert.That(db.IsTemporary, Is.True);
+            Assert.That(db.Problem, Does.Contain("newer"));
+            db.SetSetting("k", "v");
+            Assert.That(db.GetSetting("k"), Is.EqualTo("v"), "the app keeps working this session");
+        }
+
+        [Test]
+        public void TestNormalOpenForAppHasNoProblem()
+        {
+            using var db = LocalDatabase.OpenForApp(path);
+            Assert.That(db.Problem, Is.Null);
+            Assert.That(db.IsTemporary, Is.False);
+            Assert.That(db.JournalMode, Is.EqualTo("wal"));
+        }
+
+        private static long count(LocalDatabase db, string table) => db.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = $"SELECT count(*) FROM {table}";
+            return (long)command.ExecuteScalar()!;
+        });
+
+        private static void exec(LocalDatabase db, string sql) => db.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = sql;
+            return command.ExecuteNonQuery();
+        });
 
         private static long userVersion(LocalDatabase db) => (long)pragma(db, "user_version")!;
 

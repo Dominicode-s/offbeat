@@ -8,6 +8,7 @@ using Offbeat.Game.Store;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Input.Handlers.Mouse;
+using osu.Framework.Logging;
 using osu.Framework.Platform;
 
 
@@ -43,7 +44,10 @@ namespace Offbeat.Game
         private void load(GameHost host)
         {
             // In the same folder as the framework's own files (%APPDATA%\Offbeat on Windows).
-            database = LocalDatabase.Open(host.Storage.GetFullPath(LocalDatabase.FILE_NAME));
+            // Never fails: a damaged or unreadable database is replaced or stood in for, and the Home screen says so.
+            database = LocalDatabase.OpenForApp(host.Storage.GetFullPath(LocalDatabase.FILE_NAME));
+            if (database.Problem != null)
+                Logger.Log(database.Problem, level: LogLevel.Important);
             dependencies.Cache(database);
 
             // SDL's relative mouse mode registers its own Raw Input mouse handler, which would take the
