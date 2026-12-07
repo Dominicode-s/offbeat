@@ -24,6 +24,7 @@ namespace Offbeat.Game.Audio
     /// already adjusted for BASS's own buffering, so this must not be added to beat times. The real output latency
     /// (Windows audio engine, driver, DAC, headphones) is what the offset test measures.
     /// </param>
+    /// <param name="BufferedMs">Audio rendered into the stream but not yet played (smoothed): the real depth of BASS's and the device's buffering ahead of the playback position.</param>
     /// <param name="Lost">The stream stopped unexpectedly (e.g. the device was freed); the host recreates it.</param>
     public readonly record struct AudioClockStats(
         string Device,
@@ -35,6 +36,7 @@ namespace Offbeat.Game.Audio
         long WorstBiasNanos,
         long WorstReadErrorNanos,
         int BassLatencyMs,
+        double BufferedMs,
         bool Lost);
 
     /// <summary>
@@ -76,6 +78,7 @@ namespace Offbeat.Game.Audio
         private int residualCount, residualIndex;
         private long residualSum;
         private long observations, worstBias, worstReadError;
+        private double bufferedFrames = -1;
         private volatile bool running = true, lost;
 
         private Metronome(int stream, int sampleRate, StreamProcedure procedure, ClickTrack track, int bassLatencyMs, string device)
@@ -267,7 +270,7 @@ namespace Offbeat.Game.Audio
                 lock (fitLock)
                 {
                     return new AudioClockStats(device, SampleRate, fit.MeasuredSampleRate, observations, fit.Rejected, fit.Resets,
-                        worstBias, worstReadError, bassLatencyMs, lost);
+                        worstBias, worstReadError, bassLatencyMs, bufferedFrames < 0 ? 0 : bufferedFrames * 1000 / SampleRate, lost);
                 }
             }
         }
@@ -331,7 +334,20 @@ namespace Offbeat.Game.Audio
 
                 // A read that took long (preempted) can't be placed in time precisely; skip it.
                 if (advancing && after - before < 50_000)
+                {
+                    long rendered;
+                    lock (track)
+                        rendered = framesRendered;
+
+                    lock (fitLock)
+                    {
+                        // Smoothed over ~100 reads: rendering happens in chunks, so the instantaneous figure saws up and down.
+                        double depth = rendered - frame;
+                        bufferedFrames = bufferedFrames < 0 ? depth : bufferedFrames + (depth - bufferedFrames) / 100;
+                    }
+
                     observe(before + (after - before) / 2, frame);
+                }
 
                 Thread.Sleep(2);
             }

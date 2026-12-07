@@ -11,7 +11,8 @@ namespace Offbeat.Desktop
 {
     public static class Program
     {
-        public static void Main()
+        /// <param name="args"><c>--screen=NAME</c> opens that rail destination first (e.g. <c>--screen=timing</c>), for testing.</param>
+        public static void Main(string[] args)
         {
             // osu-framework turns on SDL's Raw Input keyboard, which would compete with our own listener
             // for the process's single keyboard registration. Environment variables override SDL hints
@@ -27,7 +28,10 @@ namespace Offbeat.Desktop
             using GameHost host = Host.GetSuitableDesktopHost(@"Offbeat", new HostOptions { FriendlyGameName = "Offbeat" });
 
             using RawInputListener? listener = startInput();
-            using OffbeatGame game = new OffbeatGame(listener ?? (ITimedInputSource)NullTimedInputSource.INSTANCE);
+            using OffbeatGame game = new OffbeatGame(listener ?? (ITimedInputSource)NullTimedInputSource.INSTANCE)
+            {
+                InitialScreen = Array.Find(args, a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase))?["--screen=".Length..],
+            };
             host.Run(game);
 
             if (listener != null && OperatingSystem.IsWindows())

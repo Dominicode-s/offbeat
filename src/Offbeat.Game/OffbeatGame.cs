@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Offbeat.Core.Input;
 using Offbeat.Game.Audio;
@@ -21,6 +22,9 @@ namespace Offbeat.Game
         private OffbeatShell shell = null!;
         private LocalDatabase? database;
         private DependencyContainer dependencies = null!;
+
+        /// <summary>The rail destination to open first, by title (case-insensitive); Home if null or unknown.</summary>
+        public string? InitialScreen { get; init; }
 
         public OffbeatGame()
             : this(NullTimedInputSource.INSTANCE)
@@ -67,7 +71,7 @@ namespace Offbeat.Game
         {
             base.LoadComplete();
 
-            shell.Navigate(0);
+            shell.Navigate(Math.Max(0, shell.Rail.Items.ToList().FindIndex(i => string.Equals(i.Title, InitialScreen, StringComparison.OrdinalIgnoreCase))));
         }
 
         protected override void Dispose(bool isDisposing)

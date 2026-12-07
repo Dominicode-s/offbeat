@@ -106,6 +106,7 @@ Development machine: Windows 11, i9-12900K, onboard audio, 48 kHz device.
 | Single position read vs fitted line | sd ~0.3 ms, worst 0.7–1.0 ms (BASS's own read jitter) |
 | Audio clock fit vs synthetic truth, ±300 ppm drift, 5 min | worst 0.044 ms |
 | Audio clock on real device, 15 s | worst systematic error (200-read average vs fit) 0.30–0.40 ms; 0 rejected, 0 resets |
+| Whole chain, no human (`TapChainTest`): F24 injected at each predicted beat, scored like the tap test | mean +0.42 to +0.46 ms, sd 0.16–0.19 ms (UR ~1.7), spread of three run means 0.014 ms |
 | Audio clock on real device, 5 min | 129,351 reads, 0 rejected, 0 resets; worst systematic error 0.53 ms (under the 1 ms target); worst single read 0.92 ms |
 
 The systematic error on real hardware (0.3–0.5 ms) is larger than the synthetic model predicts, so BASS's position

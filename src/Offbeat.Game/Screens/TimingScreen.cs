@@ -2,15 +2,21 @@ using System.Globalization;
 using System.Threading.Tasks;
 using Offbeat.Core.Timing;
 using Offbeat.Game.Audio;
+using Offbeat.Game.Debug;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Input;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Sprites;
+using osu.Framework.Platform;
 
 namespace Offbeat.Game.Screens
 {
-    /// <summary>Live figures from the timing core. Grows into the full debug screen in #6.</summary>
+    /// <summary>
+    /// The debug timing screen: live health of the clock, threads, precise input and the audio clock, the recent input
+    /// log, and the 120 BPM tap test that checks the whole chain end to end.
+    /// </summary>
     public partial class TimingScreen : OffbeatScreen
     {
         /// <summary>
@@ -18,6 +24,8 @@ namespace Offbeat.Game.Screens
         /// timing, so it mustn't create a steady stream of garbage itself.
         /// </summary>
         private const double refresh_interval_ms = 100;
+
+        private const float column_gap = 64;
 
         private static readonly CultureInfo invariant = CultureInfo.InvariantCulture;
 
@@ -29,25 +37,48 @@ namespace Offbeat.Game.Screens
         [Resolved]
         private MetronomeHost metronome { get; set; } = null!;
 
+        [Resolved]
+        private GameHost host { get; set; } = null!;
+
         private Stat clockResolution = null!, clockCost = null!;
-        private Stat inputQueued = null!, inputDropped = null!, inputGc = null!;
-        private Stat audioRate = null!, audioDrift = null!, audioBias = null!;
+        private Stat updateRate = null!, drawRate = null!, audioThreadRate = null!;
+        private Stat inputQueued = null!, inputDropped = null!, inputGc = null!, inputRestored = null!;
+        private Stat audioRate = null!, audioDrift = null!, audioBias = null!, audioJitter = null!, audioBuffered = null!, audioResets = null!;
         private double lastRefresh = double.NegativeInfinity;
 
         [BackgroundDependencyLoader]
         private void load()
         {
-            Body.Child = new FillFlowContainer
+            Body.Child = new GridContainer
             {
                 RelativeSizeAxes = Axes.X,
                 AutoSizeAxes = Axes.Y,
-                Direction = FillDirection.Vertical,
-                Spacing = new osuTK.Vector2(0, 40),
-                Children = new Drawable[]
+                ColumnDimensions = new[] { new Dimension(GridSizeMode.Relative, 0.45f), new Dimension(GridSizeMode.Absolute, column_gap), new Dimension() },
+                RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
+                Content = new[]
                 {
-                    row(clockResolution = new Stat("Clock resolution"), clockCost = new Stat("Clock read cost")),
-                    row(inputQueued = new Stat("Input events"), inputDropped = new Stat("Dropped"), inputGc = new Stat("Possibly late (GC)")),
-                    row(audioRate = new Stat("Audio rate"), audioDrift = new Stat("Device drift"), audioBias = new Stat("Worst clock bias")),
+                    new Drawable[]
+                    {
+                        new FillFlowContainer
+                        {
+                            RelativeSizeAxes = Axes.X,
+                            AutoSizeAxes = Axes.Y,
+                            Direction = FillDirection.Vertical,
+                            Spacing = new osuTK.Vector2(0, 32),
+                            Children = new Drawable[]
+                            {
+                                section("Clock", clockResolution = new Stat("Resolution"), clockCost = new Stat("Read cost")),
+                                section("Threads", updateRate = new Stat("Update"), drawRate = new Stat("Draw"), audioThreadRate = new Stat("Audio")),
+                                section("Input", inputQueued = new Stat("Events"), inputDropped = new Stat("Dropped"), inputGc = new Stat("Possibly late (GC)"),
+                                    inputRestored = new Stat("Registration restored")),
+                                section("Audio clock", audioRate = new Stat("Rate"), audioDrift = new Stat("Drift"), audioBuffered = new Stat("Buffered")),
+                                section(null, audioBias = new Stat("Worst bias"), audioJitter = new Stat("Worst read"), audioResets = new Stat("Resets")),
+                                new InputLog(),
+                            },
+                        },
+                        Empty(),
+                        new TapTestPanel(),
+                    },
                 },
             };
         }
@@ -79,30 +110,58 @@ namespace Offbeat.Game.Screens
 
             lastRefresh = Time.Current;
 
+            updateRate.Value = hertz(host.UpdateThread.Clock.FramesPerSecond);
+            drawRate.Value = hertz(host.DrawThread.Clock.FramesPerSecond);
+            audioThreadRate.Value = hertz(host.AudioThread.Clock.FramesPerSecond);
+
             var input = timedInput.Stats;
             inputQueued.Value = input.Queued.ToString(invariant);
             inputDropped.Value = input.Dropped.ToString(invariant);
             inputGc.Value = input.GcDuringWait.ToString(invariant);
+            inputRestored.Value = input.RegistrationsRestored.ToString(invariant);
 
             var current = metronome.Metronome;
             if (current?.IsReady != true)
             {
-                audioRate.Value = audioDrift.Value = audioBias.Value = current == null ? "Unavailable" : "Starting";
+                string state = current == null ? "Unavailable" : "Starting";
+                audioRate.Value = audioDrift.Value = audioBias.Value = audioJitter.Value = audioBuffered.Value = audioResets.Value = state;
                 return;
             }
 
             var audio = current.Stats;
             audioRate.Value = audio.MeasuredSampleRate.ToString("0.00", invariant) + " Hz";
             audioDrift.Value = ((audio.MeasuredSampleRate / audio.SampleRate - 1) * 1e6).ToString("+0.0;-0.0", invariant) + " ppm";
+            audioBuffered.Value = audio.BufferedMs.ToString("0.0", invariant) + " ms";
             audioBias.Value = (audio.WorstBiasNanos / 1e6).ToString("0.00", invariant) + " ms";
+            audioJitter.Value = (audio.WorstReadErrorNanos / 1e6).ToString("0.00", invariant) + " ms";
+            audioResets.Value = audio.Resets.ToString(invariant);
         }
 
-        private static FillFlowContainer row(params Drawable[] stats) => new FillFlowContainer
+        private static string hertz(double fps) => fps.ToString("0", invariant) + " Hz";
+
+        private static FillFlowContainer section(string? heading, params Drawable[] stats)
         {
-            AutoSizeAxes = Axes.Both,
-            Direction = FillDirection.Horizontal,
-            Spacing = new osuTK.Vector2(64, 0),
-            Children = stats,
-        };
+            var flow = new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Vertical,
+                Spacing = new osuTK.Vector2(0, 12),
+            };
+
+            if (heading != null)
+                flow.Add(new SpriteText { Text = heading, Font = OffbeatFont.Sans(OffbeatFont.BODY, FontWeight.Medium), Colour = OffbeatColours.PAPER });
+
+            flow.Add(new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Full,
+                Spacing = new osuTK.Vector2(40, 16),
+                Children = stats,
+            });
+
+            return flow;
+        }
     }
 }
