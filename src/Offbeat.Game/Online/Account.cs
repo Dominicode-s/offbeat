@@ -115,7 +115,7 @@ namespace Offbeat.Game.Online
             if (State.Value == AccountState.SigningIn)
                 return;
 
-            signingIn?.Dispose();
+            // The last one is cancelled, not disposed: its task may still be holding its token.
             signingIn = new CancellationTokenSource();
             int attempt = ++generation;
             State.Value = AccountState.SigningIn;
@@ -331,8 +331,8 @@ namespace Offbeat.Game.Online
 
         protected override void Dispose(bool isDisposing)
         {
+            // Cancelled, not disposed: the sign-in task may still be holding its token.
             signingIn?.Cancel();
-            signingIn?.Dispose();
             base.Dispose(isDisposing);
         }
     }
