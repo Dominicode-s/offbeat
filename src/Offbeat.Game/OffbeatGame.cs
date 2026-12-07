@@ -1,5 +1,6 @@
 using System.Linq;
 using Offbeat.Core.Input;
+using Offbeat.Game.Audio;
 using Offbeat.Game.Input;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
@@ -12,6 +13,7 @@ namespace Offbeat.Game
     public partial class OffbeatGame : OffbeatGameBase
     {
         private readonly TimedInputPump timedInput;
+        private readonly MetronomeHost metronome = new MetronomeHost();
         private ScreenStack screenStack = null!;
         private DependencyContainer dependencies = null!;
 
@@ -29,6 +31,7 @@ namespace Offbeat.Game
         {
             dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
             dependencies.Cache(timedInput);
+            dependencies.Cache(metronome);
             return dependencies;
         }
 
@@ -43,6 +46,7 @@ namespace Offbeat.Game
 
             Child = screenStack = new ScreenStack { RelativeSizeAxes = Axes.Both };
             Add(timedInput);
+            Add(metronome);
         }
 
         protected override void LoadComplete()
