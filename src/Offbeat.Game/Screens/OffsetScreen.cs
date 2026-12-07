@@ -6,11 +6,13 @@ using Offbeat.Game.Audio;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Input;
 using Offbeat.Game.Offset;
+using Offbeat.Game.Shell;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Screens;
 using TimingClock = Offbeat.Core.Timing.Clock;
 
 namespace Offbeat.Game.Screens
@@ -38,6 +40,12 @@ namespace Offbeat.Game.Screens
         [Resolved]
         private MetronomeHost metronomeHost { get; set; } = null!;
 
+        [Resolved(CanBeNull = true)]
+        private OffbeatShell? shell { get; set; }
+
+        /// <summary>After a test, clicks stay blocked this long: a mouse-button tap a beat later mustn't press Start.</summary>
+        private const double unlock_delay_ms = 1000;
+
         private FillFlowContainer setup = null!;
         private Container running = null!;
         private Choice<OffsetTestMode> mode = null!;
@@ -48,6 +56,7 @@ namespace Offbeat.Game.Screens
         private double bpm = OffsetTestSession.DEFAULT_BPM;
         private Metronome? metronome;
         private OffsetTestSession? session;
+        private long beat0Time;
 
         /// <summary>The session in progress, if any.</summary>
         public OffsetTestSession? Session => session;
@@ -116,7 +125,7 @@ namespace Offbeat.Game.Screens
                                 },
                             }),
                             new OffbeatButton("Start", start, primary: true),
-                            setupMessage = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.HIT_50 },
+                            setupMessage = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
                         },
                     },
                     running = new Container
@@ -196,6 +205,12 @@ namespace Offbeat.Game.Screens
             setupMessage.Text = string.Empty;
             metronome = metronomeHost.Metronome;
 
+            if (!timedInput.IsPrecise)
+            {
+                setupMessage.Text = "Precise input isn't available, so the test can't measure your taps. Restart Offbeat and try again.";
+                return;
+            }
+
             if (metronome?.IsReady != true)
             {
                 setupMessage.Text = "The audio clock isn't ready yet. Try again in a moment.";
@@ -205,6 +220,9 @@ namespace Offbeat.Game.Screens
             session = new OffsetTestSession(mode.Current, bpm);
             metronome.Volume = session.Mode == OffsetTestMode.Visual ? 0 : 1;
             metronome.Start(bpm, lead_in, accentEvery: 4);
+            metronome.TryGetBeatTime(0, out beat0Time);
+            cue.SetBeatInterval(60_000 / bpm);
+            lockInput();
 
             cue.Alpha = session.Mode == OffsetTestMode.Audio ? 0 : 1;
             status.Text = "Get ready";
@@ -217,6 +235,7 @@ namespace Offbeat.Game.Screens
         {
             metronome?.Stop();
             session = null;
+            unlockInputSoon();
             setupMessage.Text = message ?? string.Empty;
             running.FadeOut(TRANSITION_MS);
             setup.FadeIn(TRANSITION_MS);
@@ -246,6 +265,7 @@ namespace Offbeat.Game.Screens
             metronome?.Stop();
             session = null;
             Completed = finished;
+            unlockInputSoon();
 
             var stats = finished.Analysis.Stats;
             setupMessage.Text = string.Empty;
@@ -274,15 +294,29 @@ namespace Offbeat.Game.Screens
 
             long now = TimingClock.Now;
 
-            // The next beat that hasn't sounded yet, for the cue.
+            // The beats either side of now, for the cue.
             if (metronome.TryGetNearestBeat(now, out long beat, out long beatTime))
             {
+                long next = beatTime, previous = long.MinValue;
+
                 if (beatTime < now)
-                    metronome.TryGetBeatTime(beat + 1, out beatTime);
-                cue.Show((beatTime - now) / 1e6);
+                {
+                    previous = beatTime;
+                    metronome.TryGetBeatTime(beat + 1, out next);
+                }
+                else if (beat > 0)
+                {
+                    metronome.TryGetBeatTime(beat - 1, out previous);
+                }
+
+                cue.Show((next - now) / 1e6, previous == long.MinValue ? -1 : (now - previous) / 1e6);
+            }
+            else
+            {
+                cue.Clear();
             }
 
-            status.Text = session.WarmUpRemaining > 0 ? "Warming up" : "Tap along";
+            status.Text = now < beat0Time ? "Get ready" : session.WarmUpRemaining > 0 ? "Warming up" : "Tap along";
             progressFill.Width = (float)session.Progress;
         }
 
@@ -297,7 +331,7 @@ namespace Offbeat.Game.Screens
         private static string describe(OffsetTestMode m) => m switch
         {
             OffsetTestMode.Audio => "Clicks only. How you play osu!, so this is the value to use.",
-            OffsetTestMode.Visual => "A silent approach circle. Measures your display and input latency.",
+            OffsetTestMode.Visual => "A silent approach circle. Shows how your display's latency shifts your timing.",
             _ => "Clicks and the approach circle together, like gameplay.",
         };
 
@@ -312,6 +346,31 @@ namespace Offbeat.Game.Screens
                 content,
             },
         };
+
+        private void lockInput()
+        {
+            shell?.InputLocked = true;
+        }
+
+        private void unlockInputSoon() => Scheduler.AddDelayed(() =>
+        {
+            if (shell != null && session == null)
+                shell.InputLocked = false;
+        }, unlock_delay_ms);
+
+        public override bool OnExiting(ScreenExitEvent e)
+        {
+            // Stop straight away rather than after the exit fade: taps mustn't keep scoring on a screen that's leaving.
+            if (session != null)
+            {
+                metronome?.Stop();
+                session = null;
+            }
+
+            shell?.InputLocked = false;
+
+            return base.OnExiting(e);
+        }
 
         protected override void Dispose(bool isDisposing)
         {

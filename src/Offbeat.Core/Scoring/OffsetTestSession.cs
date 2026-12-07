@@ -24,6 +24,7 @@ namespace Offbeat.Core.Scoring
     {
         private readonly TapSession taps;
         private OffsetAnalysis? analysis;
+        private double progress;
 
         public OffsetTestSession(OffsetTestMode mode, double bpm, OffsetTestRules? rules = null)
         {
@@ -65,8 +66,9 @@ namespace Offbeat.Core.Scoring
         public bool IsComplete => Analysis.ShouldStop;
 
         /// <summary>
-        /// Progress towards the end for a neutral progress bar, 0 to 1. Based only on tap counts and how settled the
-        /// confidence interval is, never on the hit errors' sign, so it can't hint at whether the player is early or late.
+        /// Progress towards the end for a neutral progress bar, 0 to 1. It never goes backwards and never depends on the hit
+        /// errors' sign, so it can't tell the player that a tap was off, or which way. (The underlying estimate can dip
+        /// after a stray tap; the bar just holds until it's passed again.)
         /// </summary>
         public double Progress
         {
@@ -75,15 +77,21 @@ namespace Offbeat.Core.Scoring
                 if (IsComplete)
                     return 1;
 
-                double byCap = (double)Counted / Rules.MaxTaps;
-                double byMinimum = Math.Min(1, (double)Counted / Rules.MinTaps);
-                double byPrecision = double.IsFinite(Analysis.ConfidenceHalfWidthNanos)
-                    ? Math.Min(1, Rules.TargetHalfWidthNanos / Analysis.ConfidenceHalfWidthNanos)
-                    : 0;
-
-                // Whichever end condition is closer: the cap, or (minimum reached and interval narrow enough).
-                return Math.Clamp(Math.Max(byCap, Math.Min(byMinimum, byPrecision)), 0, 0.99);
+                progress = Math.Max(progress, estimateProgress());
+                return progress;
             }
+        }
+
+        private double estimateProgress()
+        {
+            double byCap = (double)Counted / Rules.MaxTaps;
+            double byMinimum = Math.Min(1, (double)Analysis.Used.Count / Rules.MinTaps);
+            double byPrecision = double.IsFinite(Analysis.ConfidenceHalfWidthNanos)
+                ? Math.Min(1, Rules.TargetHalfWidthNanos / Analysis.ConfidenceHalfWidthNanos)
+                : 0;
+
+            // Whichever end condition is closer: the cap, or (minimum reached and interval narrow enough).
+            return Math.Clamp(Math.Max(byCap, Math.Min(byMinimum, byPrecision)), 0, 0.99);
         }
 
         /// <summary>Adds a tap matched to its nearest beat.</summary>

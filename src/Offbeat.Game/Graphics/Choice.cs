@@ -17,9 +17,11 @@ namespace Offbeat.Game.Graphics
         where T : notnull
     {
         private readonly List<(T Value, Option Option)> options = new List<(T, Option)>();
+        private T current;
 
         public Choice(IEnumerable<(T Value, string Label)> items, T initial)
         {
+            current = initial;
             AutoSizeAxes = Axes.Both;
             Direction = FillDirection.Horizontal;
             Spacing = new osuTK.Vector2(24, 0);
@@ -36,14 +38,23 @@ namespace Offbeat.Game.Graphics
 
         public event Action<T>? Changed;
 
+        /// <summary>The selected value. Setting a value that isn't one of the options is ignored.</summary>
         public T Current
         {
-            get => options.Single(o => o.Option.Selected).Value;
+            get => current;
             set
             {
+                if (!options.Any(o => EqualityComparer<T>.Default.Equals(o.Value, value)))
+                    return;
+
+                bool changed = !EqualityComparer<T>.Default.Equals(current, value);
+                current = value;
+
                 foreach (var (v, option) in options)
                     option.Selected = EqualityComparer<T>.Default.Equals(v, value);
-                Changed?.Invoke(value);
+
+                if (changed)
+                    Changed?.Invoke(value);
             }
         }
 

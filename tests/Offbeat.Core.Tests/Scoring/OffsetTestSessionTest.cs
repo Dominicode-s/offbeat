@@ -84,5 +84,25 @@ namespace Offbeat.Core.Tests.Scoring
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => _ = new OffsetTestSession(OffsetTestMode.Audio, bpm));
         }
+
+        [Test]
+        public void TestProgressNeverGoesBackwards()
+        {
+            // Steady taps with a stray every 17 beats: the underlying estimate dips after each stray, the bar must not.
+            var random = new Random(4);
+            var session = new OffsetTestSession(OffsetTestMode.Audio, 120);
+            double last = 0;
+
+            for (int beat = 0; beat < 300 && !session.IsComplete; beat++)
+            {
+                long beatTime = 1_000_000_000L + beat * 500 * ms;
+                double z = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Sin(2 * Math.PI * random.NextDouble());
+                long error = beat % 17 == 0 ? 45 * ms : (long)(z * 8 * ms);
+                session.Add(beatTime + error, beat, beatTime);
+
+                Assert.That(session.Progress, Is.GreaterThanOrEqualTo(last), $"after beat {beat}");
+                last = session.Progress;
+            }
+        }
     }
 }

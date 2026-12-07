@@ -48,17 +48,19 @@ namespace Offbeat.Game.Tests.Visual
         public void TestTempoIsClamped()
         {
             AddRepeatStep("faster", () => click("+"), 12);
-            AddAssert("200 BPM at most", () => text().Contains("200 BPM"));
+            AddAssert("200 BPM at most", () => text().Contains("| 200 BPM |"));
             AddRepeatStep("slower", () => click("−"), 15);
-            AddAssert("90 BPM at least", () => text().Contains("90 BPM"));
+            AddAssert("90 BPM at least", () => text().Contains("| 90 BPM |"));
         }
 
         [Test]
-        public void TestRefusesWithoutAudioClock()
+        public void TestRefusesWithoutPreciseInput()
         {
+            // The test pump uses the null source: no taps could ever be measured, so it must not start.
             AddStep("start", () => click("Start"));
-            AddAssert("explains", () => text().Contains("isn't ready"));
+            AddAssert("explains", () => text().Contains("Precise input isn't available"));
             AddAssert("no session", () => screen.Session == null);
+            AddAssert("running panel hidden", () => !text().Contains("Escape stops"));
         }
 
         private void click(string label)
@@ -68,6 +70,18 @@ namespace Offbeat.Game.Tests.Visual
             InputManager.Click(osuTK.Input.MouseButton.Left);
         }
 
-        private string text() => string.Join(" | ", screen.ChildrenOfType<SpriteText>().Where(t => t.IsPresent).Select(t => t.Text.ToString()));
+        /// <summary>Text actually visible: the sprite and all its parents up to the screen are shown.</summary>
+        private string text() => "| " + string.Join(" | ", screen.ChildrenOfType<SpriteText>().Where(visible).Select(t => t.Text.ToString())) + " |";
+
+        private bool visible(Drawable d)
+        {
+            for (Drawable? p = d; p != null && p != screen; p = p.Parent)
+            {
+                if (p.Alpha <= 0 || !p.IsPresent)
+                    return false;
+            }
+
+            return true;
+        }
     }
 }
