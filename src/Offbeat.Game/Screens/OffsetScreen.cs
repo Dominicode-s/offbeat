@@ -189,7 +189,11 @@ namespace Offbeat.Game.Screens
                 },
             };
 
-            mode.Changed += m => modeDescription.Text = describe(m);
+            mode.Changed += m =>
+            {
+                modeDescription.Text = describe(m);
+                changeTempo(0); // Audio mode has a lower top tempo
+            };
             modeDescription.Text = describe(mode.Current);
             showTempo();
         }
@@ -356,7 +360,7 @@ namespace Offbeat.Game.Screens
 
         private void changeTempo(double delta)
         {
-            bpm = Math.Clamp(bpm + delta, OffsetTestSession.MIN_BPM, OffsetTestSession.MAX_BPM);
+            bpm = Math.Clamp(bpm + delta, OffsetTestSession.MIN_BPM, OffsetTestSession.MaxBpmFor(mode.Current));
             showTempo();
         }
 
@@ -364,7 +368,7 @@ namespace Offbeat.Game.Screens
 
         private static string describe(OffsetTestMode m) => m switch
         {
-            OffsetTestMode.Audio => "Clicks only. How you play osu!, so this is the value to use.",
+            OffsetTestMode.Audio => "Clicks only. How you play osu!, so this is the value to use. Up to 120 BPM.",
             OffsetTestMode.Visual => "A silent approach circle. Shows how your display's latency shifts your timing.",
             _ => "Clicks and the approach circle together, like gameplay.",
         };

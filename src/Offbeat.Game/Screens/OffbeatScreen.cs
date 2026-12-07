@@ -20,14 +20,15 @@ namespace Offbeat.Game.Screens
 
         protected Container Body { get; }
 
+        /// <summary>Scrolls <see cref="Body"/>. Public for tests.</summary>
+        public BasicScrollContainer Scroll { get; }
+
         protected OffbeatScreen()
         {
-            InternalChild = new FillFlowContainer
+            InternalChild = new Container
             {
                 RelativeSizeAxes = Axes.Both,
-                Direction = FillDirection.Vertical,
                 Padding = new MarginPadding(MARGIN),
-                Spacing = new osuTK.Vector2(0, 32),
                 Children = new Drawable[]
                 {
                     new SpriteText
@@ -36,10 +37,21 @@ namespace Offbeat.Game.Screens
                         Font = OffbeatFont.Sans(OffbeatFont.TITLE, FontWeight.Medium),
                         Colour = OffbeatColours.PAPER,
                     },
-                    Body = new Container
+                    // The body scrolls rather than running off the window when it's taller (e.g. results with many notes).
+                    new Container
                     {
-                        RelativeSizeAxes = Axes.X,
-                        AutoSizeAxes = Axes.Y,
+                        RelativeSizeAxes = Axes.Both,
+                        Padding = new MarginPadding { Top = OffbeatFont.TITLE + 32 },
+                        Child = Scroll = new BasicScrollContainer
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            ScrollbarOverlapsContent = false,
+                            Child = Body = new Container
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                AutoSizeAxes = Axes.Y,
+                            },
+                        },
                     },
                 },
             };

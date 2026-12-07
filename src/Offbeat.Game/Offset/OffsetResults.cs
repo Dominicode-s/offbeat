@@ -136,7 +136,12 @@ namespace Offbeat.Game.Offset
                              + "Take a moment, then run it again.";
             }
 
-            if (!reliable)
+            if (!reliable && diagnostic)
+            {
+                yield return "Your taps were so far from the beat that the delay can't be told apart from a whole beat. "
+                             + "Try a slower tempo.";
+            }
+            else if (!reliable)
             {
                 yield return "Your taps were so far from the clicks that the delay can't be told apart from a whole beat. Wireless (Bluetooth) "
                              + "headphones often add this much; wired headphones or speakers will give a usable result. A slower tempo also helps.";

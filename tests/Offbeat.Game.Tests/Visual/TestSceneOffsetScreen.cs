@@ -48,7 +48,12 @@ namespace Offbeat.Game.Tests.Visual
         public void TestTempoIsClamped()
         {
             AddRepeatStep("faster", () => click("+"), 12);
-            AddAssert("200 BPM at most", () => text().Contains("| 200 BPM |"));
+            AddAssert("audio: 120 BPM at most", () => text().Contains("| 120 BPM |"));
+            AddStep("choose visual", () => click("Visual"));
+            AddRepeatStep("faster", () => click("+"), 12);
+            AddAssert("visual: 200 BPM at most", () => text().Contains("| 200 BPM |"));
+            AddStep("back to audio", () => click("Audio"));
+            AddAssert("brought down to 120", () => text().Contains("| 120 BPM |"));
             AddRepeatStep("slower", () => click("−"), 15);
             AddAssert("90 BPM at least", () => text().Contains("| 90 BPM |"));
         }

@@ -36,7 +36,8 @@ namespace Offbeat.Game.Offset
             var stats = HitErrorStats.From(errors);
             double wanted = Math.Abs(stats.MeanNanos) + 3 * stats.StandardDeviationNanos;
             long halfRange = Math.Clamp((long)wanted, min_half_range_nanos, max_half_range_nanos);
-            long binWidth = (long)Math.Ceiling(2.0 * halfRange / BINS / 1e6) * 1_000_000;
+            // Whole even milliseconds, so the edge (12.5 bins out) is a whole millisecond and its label is exact.
+            long binWidth = (long)Math.Ceiling(halfRange / (double)BINS / 1e6) * 2_000_000;
             HalfRangeNanos = binWidth * BINS / 2 + binWidth / 2;
 
             Histogram = new HitErrorHistogram(errors, binWidth, BINS);
