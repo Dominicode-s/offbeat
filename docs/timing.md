@@ -75,7 +75,7 @@ Development machine: Windows 11, i9-12900K, onboard audio, 48 kHz device.
 | BASS position granularity | 1 frame (~0.02 ms) |
 | Single position read vs fitted line | sd 0.19 ms, worst 0.7 ms (BASS's own jitter) |
 | Audio clock fit vs synthetic truth, ±300 ppm drift, 5 min | worst 0.044 ms |
-| Audio clock on real device, 15 s / 5 min | see the #4 pull request |
+| Audio clock on real device, 5 min | 130,062 position reads, 0 rejected, 0 resets; device drift 40 ppm (12 ms over 5 min if uncorrected); worst single read vs the corrected mapping 0.84 ms |
 
 Repeat these on new hardware with `dotnet test tests/Offbeat.Desktop.Tests` (the audio tests run silently at zero
 volume) and the explicit probe `BassPositionProbe`.
