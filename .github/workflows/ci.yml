@@ -42,6 +42,34 @@ jobs:
             dist/licenses/
           if-no-files-found: error
 
+  server:
+    # The server runs on Linux: test it there against a real Postgres, and check the image builds.
+    name: Server (Linux, Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      OFFBEAT_TEST_DATABASE: Host=localhost;Username=postgres;Password=ci;Database=postgres
+      OFFBEAT_REQUIRE_TEST_DATABASE: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet test tests/Offbeat.Server.Tests -c Release --logger "console;verbosity=normal"
+      - name: Build the server image
+        run: docker build -f src/Offbeat.Server/Dockerfile --build-arg COMMIT=${{ github.sha }} .
+
   audit:
     # Kept separate from the build so a newly published advisory shows up as its own red check
     # without blocking unrelated work. Reviewed suppressions live in Directory.Build.props.

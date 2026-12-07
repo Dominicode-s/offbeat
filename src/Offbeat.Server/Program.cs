@@ -1,0 +1,98 @@
+using System;
+using System.Net;
+using System.Reflection;
+using System.Text.Json.Serialization;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using Offbeat.Core.Drills;
+
+namespace Offbeat.Server
+{
+    public partial class Program
+    {
+        public static async Task Main(string[] args)
+        {
+            var app = Build(args);
+            await app.RunAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>The configured server, not yet started (tests start it themselves).</summary>
+        public static WebApplication Build(string[] args)
+        {
+            var builder = WebApplication.CreateBuilder(args);
+
+            builder.Services.AddOptions<ServerOptions>()
+                   .Bind(builder.Configuration.GetSection(ServerOptions.SECTION))
+                   .ValidateDataAnnotations()
+                   .ValidateOnStart();
+
+            builder.Services.AddSingleton(services => NpgsqlDataSource.Create(services.GetRequiredService<IOptions<ServerOptions>>().Value.Database));
+            builder.Services.AddSingleton<Migrator>();
+            builder.Services.AddHostedService<MigrateOnStart>();
+            builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, ServerJsonContext.Default));
+
+            // TLS is the reverse proxy's job: believe its forwarded headers, and only its.
+            builder.Services.Configure<ForwardedHeadersOptions>(o =>
+            {
+                o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+                o.KnownProxies.Clear();
+                o.KnownIPNetworks.Clear();
+            });
+            builder.Services.AddOptions<ForwardedHeadersOptions>().Configure<IOptions<ServerOptions>>((forwarded, server) =>
+            {
+                foreach (string proxy in server.Value.TrustedProxies)
+                    forwarded.KnownProxies.Add(IPAddress.Parse(proxy));
+            });
+
+            var app = builder.Build();
+            app.UseForwardedHeaders();
+
+            app.MapGet("/healthz", async (NpgsqlDataSource database) =>
+            {
+                try
+                {
+                    await using var command = database.CreateCommand("SELECT 1");
+                    await command.ExecuteScalarAsync().ConfigureAwait(false);
+                    return Results.Ok(new Health("ok", "ok"));
+                }
+                catch (NpgsqlException)
+                {
+                    return Results.Json(new Health("degraded", "unreachable"), ServerJsonContext.Default.Health, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            });
+
+            app.MapGet("/v1/version", (IOptions<ServerOptions> options) => Results.Ok(new VersionInfo(
+                SERVER_VERSION,
+                DrillSpec.CURRENT_VERSION,
+                DrillLog.FORMAT_VERSION,
+                options.Value.MinimumClientVersion)));
+
+            return app;
+        }
+
+        /// <summary>This server's version, from the build.</summary>
+        public static readonly string SERVER_VERSION =
+            typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+    }
+
+    public sealed record Health(string Status, string Database);
+
+    /// <summary>What the server speaks, so a client can tell whether it may submit.</summary>
+    /// <param name="Server">The server's version.</param>
+    /// <param name="DrillSpecVersion">The newest drill generator version it can re-score.</param>
+    /// <param name="DrillLogVersion">The tap log format it reads.</param>
+    /// <param name="MinimumClientVersion">The oldest client allowed to submit, or empty for any.</param>
+    public sealed record VersionInfo(string Server, int DrillSpecVersion, int DrillLogVersion, string MinimumClientVersion);
+
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+    [JsonSerializable(typeof(Health))]
+    [JsonSerializable(typeof(VersionInfo))]
+    internal sealed partial class ServerJsonContext : JsonSerializerContext
+    {
+    }
+}
