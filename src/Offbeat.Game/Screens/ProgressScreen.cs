@@ -132,14 +132,19 @@ namespace Offbeat.Game.Screens
                     break;
 
                 case BpmLadderDrill:
-                    drillCharts.Add(new ProgressChart("Top BPM cleared", points(history, s => s.TopBpm), v => v.ToString("0", invariant)));
-                    drillCharts.Add(new ProgressChart("Unstable rate at the top set (lower is better)", points(history, s => s.TopSetUnstableRate), v => v.ToString("0", invariant)));
+                    // Runs that cleared nothing have no top set to chart.
+                    var cleared = history.Where(r => r.Summary.TopBpm > 0).ToList();
+                    drillCharts.Add(new ProgressChart("Top BPM cleared", points(cleared, s => s.TopBpm), v => v.ToString("0", invariant)));
+                    drillCharts.Add(new ProgressChart("Unstable rate at the top set (lower is better)", points(cleared, s => s.TopSetUnstableRate), v => v.ToString("0", invariant)));
                     break;
 
                 default:
+                    // OD changes accuracy, so only runs at one OD (the latest's) share a chart. UR hardly depends on it: all runs.
                     var accuracy = spec is AlternateCheckDrill { Strict: false } ? (Func<DrillSummary, double>)(s => s.KeyedAccuracy) : s => s.Accuracy;
-                    drillCharts.Add(new ProgressChart("Accuracy", points(history, s => accuracy(s) * 100), v => v.ToString("0.0", invariant) + "%"));
-                    drillCharts.Add(new ProgressChart("Unstable rate (lower is better)", points(history, s => s.UnstableRate), v => v.ToString("0", invariant)));
+                    double od = history.Count > 0 ? history[^1].OverallDifficulty : 8;
+                    var atOd = history.Where(r => r.OverallDifficulty == od).ToList();
+                    drillCharts.Add(new ProgressChart($"Accuracy at OD {od.ToString("0.#", invariant)}", points(atOd, s => accuracy(s) * 100), v => v.ToString("0.0", invariant) + "%"));
+                    drillCharts.Add(new ProgressChart("Unstable rate, any OD (lower is better)", points(history, s => s.UnstableRate), v => v.ToString("0", invariant)));
                     break;
             }
         }
@@ -150,9 +155,19 @@ namespace Offbeat.Game.Screens
             try
             {
                 var names = (profiles?.Profiles() ?? Array.Empty<HardwareProfile>()).ToDictionary(p => p.Id, p => p.Name);
+                var allRuns = runsOnly ? runs?.All() ?? Array.Empty<StoredRun>() : Array.Empty<StoredRun>();
+                var allResults = runsOnly ? Array.Empty<OffsetResult>() : profiles?.Results() ?? Array.Empty<OffsetResult>();
+
+                if (allRuns.Count + allResults.Count == 0)
+                {
+                    Exported = Array.Empty<string>();
+                    exportMessage.Text = runsOnly ? "No drill runs to export yet." : "No offset tests to export yet.";
+                    return;
+                }
+
                 string path = runsOnly
-                    ? CsvExport.Write(ExportFolder, "offbeat-runs", CsvExport.Runs(runs?.All() ?? Array.Empty<StoredRun>(), names), DateTimeOffset.Now)
-                    : CsvExport.Write(ExportFolder, "offbeat-offsets", CsvExport.Offsets(profiles?.Results() ?? Array.Empty<OffsetResult>(), names), DateTimeOffset.Now);
+                    ? CsvExport.Write(ExportFolder, "offbeat-runs", CsvExport.Runs(allRuns, names), DateTimeOffset.Now)
+                    : CsvExport.Write(ExportFolder, "offbeat-offsets", CsvExport.Offsets(allResults, names), DateTimeOffset.Now);
 
                 Exported = new[] { path };
                 exportMessage.Text = $"Saved to {path}";
@@ -199,7 +214,10 @@ namespace Offbeat.Game.Screens
             HardwareProfile? profile = safely(() => profiles?.IsAvailable == true ? profiles.Current() : null, null);
             var results = profile == null
                 ? new List<OffsetResult>()
-                : safely(() => profiles!.Results(profile), Array.Empty<OffsetResult>())!.Where(r => r.Mode == OffsetTestMode.Audio).ToList();
+                : safely(() => profiles!.Results(profile), Array.Empty<OffsetResult>())!
+                  // Only results the Offset screen would have recommended (not ones a whole beat out, or clamped).
+                  .Where(r => r.Mode == OffsetTestMode.Audio && OffsetRecommendation.IsReliable(r.MeanNanos, 60e9 / r.Bpm))
+                  .ToList();
 
             offsetChart.Child = new ProgressChart(
                 profile == null ? "Recommended osu!lazer offset" : $"Recommended osu!lazer offset ({profile.Name})",

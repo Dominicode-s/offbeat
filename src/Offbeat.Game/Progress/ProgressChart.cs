@@ -119,6 +119,11 @@ namespace Offbeat.Game.Progress
         private void build()
         {
             builtWidth = plot.DrawWidth;
+
+            // The highlight outlives rebuilds: take it out before clearing (which disposes what it removes).
+            if (highlight.Parent == plot)
+                plot.Remove(highlight, false);
+            highlight.Alpha = 0;
             plot.Clear();
 
             // Recessive grid: three lines, labelled.

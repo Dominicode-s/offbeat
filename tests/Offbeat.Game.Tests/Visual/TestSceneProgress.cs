@@ -56,6 +56,28 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
+        public void TestResizingRebuildsSafely()
+        {
+            ProgressChart chart = null!;
+            Container holder = null!;
+
+            AddStep("show at 600 px", () => Child = holder = new Container
+            {
+                Width = 600,
+                AutoSizeAxes = Axes.Y,
+                Child = chart = new ProgressChart("UR", new[] { 100.0, 90, 95 }.Select((v, i) => new ChartPoint(DateTimeOffset.UnixEpoch.AddDays(i), v)).ToList(),
+                    v => v.ToString("0", System.Globalization.CultureInfo.InvariantCulture)),
+            });
+            AddWaitStep("built", 2);
+            AddStep("inspect", () => chart.Inspect(1));
+            AddStep("narrower", () => holder.Width = 400);
+            AddWaitStep("rebuilt", 3);
+            AddStep("narrower again", () => holder.Width = 300);
+            AddWaitStep("rebuilt again", 3);
+            AddAssert("still alive", () => chart.IsAlive && chart.IsLoaded);
+        }
+
+        [Test]
         public void TestFlatAndEmptyCharts()
         {
             ProgressChart flat = null!, empty = null!;

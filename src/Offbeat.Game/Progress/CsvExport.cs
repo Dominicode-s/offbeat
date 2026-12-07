@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Offbeat.Core.Drills;
 using Offbeat.Game.Store;
@@ -64,14 +65,35 @@ namespace Offbeat.Game.Progress
         /// <summary>Where exports go: an Offbeat folder in the player's Documents.</summary>
         public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Offbeat");
 
-        /// <summary>Writes <paramref name="content"/> to a new dated file in <paramref name="folder"/> (UTF-8 with a BOM, so Excel reads it right).</summary>
+        /// <summary>
+        /// Writes <paramref name="content"/> to a new dated file in <paramref name="folder"/> (UTF-8 with a BOM, so Excel reads
+        /// it right). Never overwrites: a second export in the same second gets "-2", and so on.
+        /// </summary>
         /// <returns>The file's path.</returns>
         public static string Write(string folder, string name, string content, DateTimeOffset now)
         {
             Directory.CreateDirectory(folder);
-            string path = Path.Combine(folder, $"{name}-{now.ToLocalTime().ToString("yyyy-MM-dd-HHmmss", invariant)}.csv");
-            File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-            return path;
+            string stem = $"{name}-{now.ToLocalTime().ToString("yyyy-MM-dd-HHmmss", invariant)}";
+            byte[] bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetPreamble()
+                                                                                  .Concat(Encoding.UTF8.GetBytes(content)).ToArray();
+
+            for (int n = 1; ; n++)
+            {
+                string path = Path.Combine(folder, n == 1 ? $"{stem}.csv" : $"{stem}-{n.ToString(invariant)}.csv");
+                if (File.Exists(path))
+                    continue;
+
+                try
+                {
+                    using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+                    file.Write(bytes);
+                    return path;
+                }
+                catch (IOException) when (File.Exists(path) && n < 100)
+                {
+                    // Taken between the check and the write: try the next name.
+                }
+            }
         }
 
         private static void line(StringBuilder csv, params string[] fields)

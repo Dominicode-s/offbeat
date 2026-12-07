@@ -59,6 +59,11 @@ namespace Offbeat.Game.Tests.Progress
                 string path = CsvExport.Write(folder, "offbeat-runs", "a,b\r\n", at);
                 Assert.That(Path.GetFileName(path), Does.Match(@"^offbeat-runs-2026-12-07-\d{6}\.csv$"));
                 Assert.That(File.ReadAllBytes(path)[..3], Is.EqualTo(new byte[] { 0xEF, 0xBB, 0xBF }));
+
+                string again = CsvExport.Write(folder, "offbeat-runs", "c,d\r\n", at);
+                Assert.That(again, Is.Not.EqualTo(path), "same second: a new file");
+                Assert.That(Path.GetFileName(again), Does.EndWith("-2.csv"));
+                Assert.That(File.ReadAllText(path), Does.Contain("a,b"), "the first isn't overwritten");
             }
             finally
             {
