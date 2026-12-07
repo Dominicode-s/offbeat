@@ -5,8 +5,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using NUnit.Framework;
 using Offbeat.Server.Auth;
@@ -17,19 +17,20 @@ namespace Offbeat.Server.Tests
     public class SignInTest
     {
         private const string unreachable = "Host=127.0.0.1;Port=1;Timeout=1;Database=none;Username=none;Password=none";
+        private const int port = 51234;
 
         /// <summary>osu!, as far as the server can tell.</summary>
         private sealed class FakeOsu : IOsuApi
         {
             public OsuUser User { get; set; } = new OsuUser(2, "peppy", "AU", 123_456);
-            public bool Down { get; set; }
+            public Exception? Failure { get; set; }
             public int Revoked { get; private set; }
-            public string? LastCode { get; private set; }
+            public int Exchanges { get; private set; }
 
             public Task<string> ExchangeCodeAsync(string code, CancellationToken cancellation)
             {
-                LastCode = code;
-                return Down ? Task.FromException<string>(new HttpRequestException("down")) : Task.FromResult("osu-token-" + code);
+                Exchanges++;
+                return Failure != null ? Task.FromException<string>(Failure) : Task.FromResult("osu-token-" + code);
             }
 
             public Task<OsuUser> GetMeAsync(string accessToken, CancellationToken cancellation) => Task.FromResult(User);
@@ -54,7 +55,7 @@ namespace Offbeat.Server.Tests
         {
             await using var server = new ServerFactory(unreachable);
             using var client = server.CreateClient();
-            var response = await client.PostAsync("/v1/auth/start", null);
+            var response = await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port));
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
         }
 
@@ -73,37 +74,118 @@ namespace Offbeat.Server.Tests
             using var db = new TestDatabase();
             var osu = new FakeOsu();
             await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = osu };
-            using var client = server.CreateClient();
+            using var client = browser(server);
 
-            var start = await (await client.PostAsync("/v1/auth/start", null)).Content.ReadFromJsonAsync<StartResponse>();
-            Assert.That(start!.AuthorizeUrl, Does.StartWith("https://osu.ppy.sh/oauth/authorize?client_id=1234"));
-            string state = QueryHelpers.ParseQuery(new Uri(start.AuthorizeUrl).Query)["state"]!;
+            var start = await startAsync(client);
+            Assert.That(start.AuthorizeUrl, Does.StartWith("https://osu.ppy.sh/oauth/authorize?client_id=1234"));
 
-            Assert.That(await poll(client, start.LoginId), Is.EqualTo(new PollResponse("pending")));
-
-            var page = await client.GetAsync($"/v1/auth/callback?code=abc&state={Uri.EscapeDataString(state)}");
-            Assert.That(page.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That(await page.Content.ReadAsStringAsync(), Does.Contain("Signed in as peppy"));
-            Assert.That(osu.LastCode, Is.EqualTo("abc"));
+            // osu! sends the browser back; the server sends it on to the client's loopback port with a code.
+            var back = await client.GetAsync($"/v1/auth/callback?code=abc&state={stateOf(start)}");
+            Assert.That(back.StatusCode, Is.EqualTo(HttpStatusCode.Redirect));
+            Assert.That(back.Headers.Location!.GetLeftPart(UriPartial.Path), Is.EqualTo($"http://127.0.0.1:{port}/offbeat-sign-in"));
+            string code = QueryHelpers.ParseQuery(back.Headers.Location.Query)["code"]!;
             Assert.That(osu.Revoked, Is.EqualTo(1), "osu!'s token isn't kept");
 
-            var done = await poll(client, start.LoginId);
-            Assert.That(done.Status, Is.EqualTo("complete"));
-            Assert.That(done.Player, Is.EqualTo(done.Player! with { OsuId = 2, Username = "peppy", Country = "AU", GlobalRank = 123_456 }));
+            var done = await (await client.PostAsJsonAsync("/v1/auth/complete", new CompleteRequest(start.LoginId, code))).Content.ReadFromJsonAsync<CompleteResponse>();
+            Assert.That(done!.Player, Is.EqualTo(done.Player with { OsuId = 2, Username = "peppy", Country = "AU", GlobalRank = 123_456 }));
             Assert.That(done.SessionToken, Has.Length.GreaterThan(40));
 
-            var again = await client.PostAsJsonAsync("/v1/auth/poll", new PollRequest(start.LoginId));
-            Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "handed over once");
+            Assert.That((await client.PostAsJsonAsync("/v1/auth/complete", new CompleteRequest(start.LoginId, code))).StatusCode,
+                Is.EqualTo(HttpStatusCode.BadRequest), "once only");
 
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", done.SessionToken);
-            var me = await client.GetFromJsonAsync<PlayerInfo>("/v1/me");
-            Assert.That(me, Is.EqualTo(done.Player));
-
+            Assert.That(await client.GetFromJsonAsync<PlayerInfo>("/v1/me"), Is.EqualTo(done.Player));
             Assert.That((await client.PostAsync("/v1/auth/logout", null)).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
             Assert.That((await client.GetAsync("/v1/me")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "signed out");
+        }
 
+        [Test]
+        public async Task TestSomeoneElsesLinkGivesThemNothing()
+        {
+            // An attacker starts a sign-in and gets a player to follow the link. The code goes to the player's own loopback
+            // port; holding only the login ID, the attacker can't complete it.
+            using var db = new TestDatabase();
+            await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = new FakeOsu() };
+            using var attacker = browser(server);
+            using var victim = browser(server);
+
+            var start = await startAsync(attacker);
+            await victim.GetAsync($"/v1/auth/callback?code=abc&state={stateOf(start)}");
+
+            Assert.That((await attacker.PostAsJsonAsync("/v1/auth/complete", new CompleteRequest(start.LoginId, "guess"))).StatusCode,
+                Is.EqualTo(HttpStatusCode.BadRequest));
             Assert.That(await scalar(db, "SELECT count(*) FROM sessions"), Is.Zero);
-            Assert.That(await scalar(db, "SELECT count(*) FROM login_attempts"), Is.Zero);
+        }
+
+        [Test]
+        public async Task TestCallbacksWorkOnce()
+        {
+            using var db = new TestDatabase();
+            var osu = new FakeOsu();
+            await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = osu };
+            using var client = browser(server);
+
+            Assert.That((await client.GetAsync("/v1/auth/callback?code=abc&state=made-up")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+            var start = await startAsync(client);
+            await client.GetAsync($"/v1/auth/callback?code=abc&state={stateOf(start)}");
+            Assert.That((await client.GetAsync($"/v1/auth/callback?code=abc&state={stateOf(start)}")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a reload");
+            Assert.That(osu.Exchanges, Is.EqualTo(1), "never sent to osu! twice");
+        }
+
+        [Test]
+        public async Task TestCancelledInOsu()
+        {
+            using var db = new TestDatabase();
+            await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = new FakeOsu() };
+            using var client = browser(server);
+
+            var start = await startAsync(client);
+            var back = await client.GetAsync($"/v1/auth/callback?error=access_denied&state={stateOf(start)}");
+            Assert.That(QueryHelpers.ParseQuery(back.Headers.Location!.Query)["error"].ToString(), Is.EqualTo("cancelled"));
+        }
+
+        [TestCase("http")]
+        [TestCase("timeout")]
+        [TestCase("garbage")]
+        public async Task TestOsuFailing(string how)
+        {
+            using var db = new TestDatabase();
+            var osu = new FakeOsu
+            {
+                Failure = how switch
+                {
+                    "http" => new HttpRequestException("down"),
+                    "timeout" => new TaskCanceledException("slow"),
+                    _ => new System.Text.Json.JsonException("not json"),
+                },
+            };
+            await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = osu };
+            using var client = browser(server);
+
+            var start = await startAsync(client);
+            var back = await client.GetAsync($"/v1/auth/callback?code=abc&state={stateOf(start)}");
+            Assert.That(back.StatusCode, Is.EqualTo(HttpStatusCode.Redirect), "the client is told, rather than left waiting");
+            Assert.That(QueryHelpers.ParseQuery(back.Headers.Location!.Query)["error"].ToString(), Is.EqualTo("osu-unreachable"));
+        }
+
+        [Test]
+        public async Task TestBannedPlayersCantSignIn()
+        {
+            using var db = new TestDatabase();
+            await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = new FakeOsu() };
+            using var client = browser(server);
+
+            string token = await signInAsync(client);
+            await scalar(db, "UPDATE users SET banned = true RETURNING 0");
+
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            Assert.That((await client.GetAsync("/v1/me")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "existing session stops working");
+            client.DefaultRequestHeaders.Authorization = null;
+
+            var start = await startAsync(client);
+            var back = await client.GetAsync($"/v1/auth/callback?code=abc&state={stateOf(start)}");
+            Assert.That(QueryHelpers.ParseQuery(back.Headers.Location!.Query)["error"].ToString(), Is.EqualTo("banned"));
         }
 
         [Test]
@@ -112,106 +194,44 @@ namespace Offbeat.Server.Tests
             using var db = new TestDatabase();
             var osu = new FakeOsu();
             await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = osu };
-            using var client = server.CreateClient();
+            using var client = browser(server);
 
-            var first = await signIn(client);
+            await signInAsync(client);
             osu.User = osu.User with { Username = "peppy2", GlobalRank = null };
-            var second = await signIn(client);
+            await signInAsync(client);
 
-            Assert.That(second.Id, Is.EqualTo(first.Id), "same osu! account, same player");
-            Assert.That(second.Username, Is.EqualTo("peppy2"));
-            Assert.That(second.GlobalRank, Is.Null);
-            Assert.That(await scalar(db, "SELECT count(*) FROM sessions"), Is.EqualTo(2), "a session per sign-in");
+            Assert.That(await scalar(db, "SELECT count(*) FROM users"), Is.EqualTo(1), "same osu! account, same player");
+            Assert.That(await scalar(db, "SELECT count(*) FROM users WHERE username = 'peppy2' AND global_rank IS NULL"), Is.EqualTo(1));
         }
 
         [Test]
-        public async Task TestCallbackRejectsUnknownStatesAndHandlesCancel()
-        {
-            using var db = new TestDatabase();
-            var osu = new FakeOsu();
-            await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = osu };
-            using var client = server.CreateClient();
-
-            Assert.That((await client.GetAsync("/v1/auth/callback?code=abc&state=made-up")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-            Assert.That(osu.LastCode, Is.Null, "never sent to osu!");
-
-            var start = await (await client.PostAsync("/v1/auth/start", null)).Content.ReadFromJsonAsync<StartResponse>();
-            string state = QueryHelpers.ParseQuery(new Uri(start!.AuthorizeUrl).Query)["state"]!;
-            await client.GetAsync($"/v1/auth/callback?error=access_denied&state={Uri.EscapeDataString(state)}");
-
-            var result = await poll(client, start.LoginId);
-            Assert.That(result.Status, Is.EqualTo("failed"));
-            Assert.That(result.Error, Does.Contain("cancelled"));
-            Assert.That((await client.GetAsync($"/v1/auth/callback?code=abc&state={Uri.EscapeDataString(state)}")).StatusCode,
-                Is.EqualTo(HttpStatusCode.BadRequest), "a state works once");
-        }
-
-        [Test]
-        public async Task TestOsuDown()
-        {
-            using var db = new TestDatabase();
-            var osu = new FakeOsu { Down = true };
-            await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = osu };
-            using var client = server.CreateClient();
-
-            var start = await (await client.PostAsync("/v1/auth/start", null)).Content.ReadFromJsonAsync<StartResponse>();
-            string state = QueryHelpers.ParseQuery(new Uri(start!.AuthorizeUrl).Query)["state"]!;
-            Assert.That((await client.GetAsync($"/v1/auth/callback?code=abc&state={Uri.EscapeDataString(state)}")).StatusCode, Is.EqualTo(HttpStatusCode.BadGateway));
-            Assert.That((await poll(client, start.LoginId)).Status, Is.EqualTo("failed"));
-        }
-
-        [Test]
-        public async Task TestBannedPlayersCantSignIn()
-        {
-            using var db = new TestDatabase();
-            var osu = new FakeOsu();
-            await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = osu };
-            using var client = server.CreateClient();
-
-            var player = await signIn(client, out string token);
-            await scalar(db, "UPDATE users SET banned = true RETURNING 0");
-
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            Assert.That((await client.GetAsync("/v1/me")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "existing session stops working");
-            client.DefaultRequestHeaders.Authorization = null;
-
-            var start = await (await client.PostAsync("/v1/auth/start", null)).Content.ReadFromJsonAsync<StartResponse>();
-            string state = QueryHelpers.ParseQuery(new Uri(start!.AuthorizeUrl).Query)["state"]!;
-            await client.GetAsync($"/v1/auth/callback?code=abc&state={Uri.EscapeDataString(state)}");
-            Assert.That((await poll(client, start.LoginId)).Status, Is.EqualTo("failed"));
-            Assert.That(player.Id, Is.GreaterThan(0));
-        }
-
-        [Test]
-        public async Task TestStartIsRateLimited()
+        public async Task TestBadPortsAndRateLimit()
         {
             using var db = new TestDatabase();
             await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = new FakeOsu() };
-            using var client = server.CreateClient();
+            using var client = browser(server);
 
-            for (int i = 0; i < 10; i++)
-                Assert.That((await client.PostAsync("/v1/auth/start", null)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That((await client.PostAsync("/v1/auth/start", null)).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
+            Assert.That((await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(80))).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            for (int i = 0; i < 9; i++)
+                Assert.That((await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port))).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That((await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port))).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
         }
 
-        private static async Task<PollResponse> poll(HttpClient client, string loginId) =>
-            (await (await client.PostAsJsonAsync("/v1/auth/poll", new PollRequest(loginId))).Content.ReadFromJsonAsync<PollResponse>())!;
+        /// <summary>A client that, like a browser here, doesn't follow the redirect to the (absent) loopback listener.</summary>
+        private static HttpClient browser(ServerFactory server) => server.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        private static Task<PlayerInfo> signIn(HttpClient client) => signIn(client, out _);
+        private static async Task<StartResponse> startAsync(HttpClient client) =>
+            (await (await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port))).Content.ReadFromJsonAsync<StartResponse>())!;
 
-        private static Task<PlayerInfo> signIn(HttpClient client, out string token)
+        private static string stateOf(StartResponse start) => Uri.EscapeDataString(QueryHelpers.ParseQuery(new Uri(start.AuthorizeUrl).Query)["state"]!);
+
+        private static async Task<string> signInAsync(HttpClient client)
         {
-            var result = signInAsync(client).GetAwaiter().GetResult();
-            token = result.SessionToken!;
-            return Task.FromResult(result.Player!);
-        }
-
-        private static async Task<PollResponse> signInAsync(HttpClient client)
-        {
-            var start = await (await client.PostAsync("/v1/auth/start", null)).Content.ReadFromJsonAsync<StartResponse>();
-            string state = QueryHelpers.ParseQuery(new Uri(start!.AuthorizeUrl).Query)["state"]!;
-            await client.GetAsync($"/v1/auth/callback?code=abc&state={Uri.EscapeDataString(state)}");
-            return await poll(client, start.LoginId);
+            var start = await startAsync(client);
+            var back = await client.GetAsync($"/v1/auth/callback?code=abc&state={stateOf(start)}");
+            string code = QueryHelpers.ParseQuery(back.Headers.Location!.Query)["code"]!;
+            var done = await (await client.PostAsJsonAsync("/v1/auth/complete", new CompleteRequest(start.LoginId, code))).Content.ReadFromJsonAsync<CompleteResponse>();
+            return done!.SessionToken;
         }
 
         private static async Task<long> scalar(TestDatabase db, string sql)

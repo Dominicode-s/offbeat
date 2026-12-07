@@ -12,10 +12,9 @@ namespace Offbeat.Game.Online
     /// <summary>A player, as the server describes them.</summary>
     public sealed record Player(long Id, long OsuId, string Username, string? Country, int? GlobalRank);
 
-    public sealed record SignInStart(string LoginId, string AuthorizeUrl, int PollIntervalSeconds, int ExpiresInSeconds);
+    public sealed record SignInStart(string LoginId, string AuthorizeUrl, int ExpiresInSeconds);
 
-    /// <summary>"pending", "complete" (with the session token and player) or "failed"/"expired" (with why).</summary>
-    public sealed record SignInPoll(string Status, string? SessionToken = null, Player? Player = null, string? Error = null);
+    public sealed record SignInComplete(string SessionToken, Player Player);
 
     /// <summary>The server couldn't be used: unreachable, refused, or answered something unexpected.</summary>
     public sealed class OnlineException : Exception
@@ -67,22 +66,15 @@ namespace Offbeat.Game.Online
             return new Uri(uri.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/");
         }
 
-        public Task<SignInStart> StartSignInAsync(CancellationToken cancellation) =>
-            send(new HttpRequestMessage(HttpMethod.Post, "v1/auth/start"), OnlineJsonContext.Default.SignInStart, cancellation);
+        /// <summary>Starts a sign-in that will come back to <paramref name="port"/> (a <see cref="LoopbackListener"/>'s).</summary>
+        public Task<SignInStart> StartSignInAsync(int port, CancellationToken cancellation) =>
+            send(new HttpRequestMessage(HttpMethod.Post, "v1/auth/start") { Content = JsonContent.Create(new StartBody(port), OnlineJsonContext.Default.StartBody) },
+                OnlineJsonContext.Default.SignInStart, cancellation);
 
-        public async Task<SignInPoll> PollSignInAsync(string loginId, CancellationToken cancellation)
-        {
-            var request = new HttpRequestMessage(HttpMethod.Post, "v1/auth/poll") { Content = JsonContent.Create(new PollBody(loginId), OnlineJsonContext.Default.PollBody) };
-
-            try
-            {
-                return await send(request, OnlineJsonContext.Default.SignInPoll, cancellation, allowNotFound: true).ConfigureAwait(false);
-            }
-            catch (OnlineException e) when (e.Message == not_found)
-            {
-                return new SignInPoll("expired", Error: "The sign-in expired. Try again.");
-            }
-        }
+        /// <summary>Finishes it with the code the browser brought back.</summary>
+        public Task<SignInComplete> CompleteSignInAsync(string loginId, string code, CancellationToken cancellation) =>
+            send(new HttpRequestMessage(HttpMethod.Post, "v1/auth/complete") { Content = JsonContent.Create(new CompleteBody(loginId, code), OnlineJsonContext.Default.CompleteBody) },
+                OnlineJsonContext.Default.SignInComplete, cancellation);
 
         public Task<Player> MeAsync(string session, CancellationToken cancellation)
         {
@@ -100,10 +92,7 @@ namespace Offbeat.Game.Online
 
         public void Dispose() => http.Dispose();
 
-        private const string not_found = "not found";
-
-        private async Task<T> send<T>(HttpRequestMessage request, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken cancellation,
-                                      bool allowNotFound = false)
+        private async Task<T> send<T>(HttpRequestMessage request, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken cancellation)
         {
             try
             {
@@ -112,12 +101,12 @@ namespace Offbeat.Game.Online
                 {
                     if (response.StatusCode == HttpStatusCode.Unauthorized)
                         throw new OnlineException("Your session has ended. Sign in again.") { Unauthorised = true };
-                    if (allowNotFound && response.StatusCode == HttpStatusCode.NotFound)
-                        throw new OnlineException(not_found);
                     if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
                         throw new OnlineException("The server can't do that right now (sign-in may not be set up on it).");
                     if (response.StatusCode == HttpStatusCode.TooManyRequests)
                         throw new OnlineException("Too many tries. Wait a minute and try again.");
+                    if (response.StatusCode == HttpStatusCode.BadRequest)
+                        throw new OnlineException("The server didn't accept that. Try again.");
                     if (!response.IsSuccessStatusCode)
                         throw new OnlineException($"The server answered {(int)response.StatusCode}.");
 
@@ -140,13 +129,16 @@ namespace Offbeat.Game.Online
         }
     }
 
-    internal sealed record PollBody(string LoginId);
+    internal sealed record StartBody(int Port);
+
+    internal sealed record CompleteBody(string LoginId, string Code);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
     [JsonSerializable(typeof(Player))]
     [JsonSerializable(typeof(SignInStart))]
-    [JsonSerializable(typeof(SignInPoll))]
-    [JsonSerializable(typeof(PollBody))]
+    [JsonSerializable(typeof(SignInComplete))]
+    [JsonSerializable(typeof(StartBody))]
+    [JsonSerializable(typeof(CompleteBody))]
     internal sealed partial class OnlineJsonContext : JsonSerializerContext
     {
     }

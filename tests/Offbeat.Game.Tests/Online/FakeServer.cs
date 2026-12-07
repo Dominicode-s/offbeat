@@ -1,8 +1,8 @@
 using System;
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -11,40 +11,56 @@ namespace Offbeat.Game.Tests.Online
     /// <summary>Offbeat's server, as far as the client can tell: canned answers by path.</summary>
     public sealed class FakeServer : HttpMessageHandler
     {
-        /// <summary>Answers to polls, in order; then "pending" forever.</summary>
-        public ConcurrentQueue<string> Polls { get; } = new ConcurrentQueue<string>();
+        public const string CODE = "the-code";
+        public const string ME = """{"id":7,"osuId":2,"username":"peppy","country":"AU","globalRank":123}""";
 
         public HttpStatusCode MeStatus { get; set; } = HttpStatusCode.OK;
         public bool Down { get; set; }
         public int SignOuts { get; private set; }
         public string? LastAuthorization { get; private set; }
 
-        public const string ME = """{"id":7,"osuId":2,"username":"peppy","country":"AU","globalRank":123}""";
+        /// <summary>The loopback port the client asked to come back to.</summary>
+        public int? Port { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public string AuthorizeUrl { get; set; } = "https://osu.ppy.sh/oauth/authorize?x";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (Down)
-                return Task.FromException<HttpResponseMessage>(new HttpRequestException("down"));
+                throw new HttpRequestException("down");
 
             LastAuthorization = request.Headers.Authorization?.ToString();
+            string body = request.Content == null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-            return Task.FromResult(request.RequestUri!.AbsolutePath switch
+            switch (request.RequestUri!.AbsolutePath)
             {
-                "/v1/auth/start" => json(HttpStatusCode.OK, """{"loginId":"L","authorizeUrl":"https://osu.ppy.sh/oauth/authorize?x","pollIntervalSeconds":1,"expiresInSeconds":600}"""),
-                "/v1/auth/poll" => json(HttpStatusCode.OK, Polls.TryDequeue(out string? next) ? next : """{"status":"pending"}"""),
-                "/v1/me" => MeStatus == HttpStatusCode.OK ? json(HttpStatusCode.OK, ME) : new HttpResponseMessage(MeStatus),
-                "/v1/auth/logout" => signedOut(),
-                _ => new HttpResponseMessage(HttpStatusCode.NotFound),
-            });
+                case "/v1/auth/start":
+                    Port = JsonDocument.Parse(body).RootElement.GetProperty("port").GetInt32();
+                    return json(HttpStatusCode.OK, $$"""{"loginId":"L","authorizeUrl":"{{AuthorizeUrl}}","expiresInSeconds":600}""");
+
+                case "/v1/auth/complete":
+                    return JsonDocument.Parse(body).RootElement.GetProperty("code").GetString() == CODE
+                        ? json(HttpStatusCode.OK, $$"""{"sessionToken":"session-token","player":{{ME}}}""")
+                        : new HttpResponseMessage(HttpStatusCode.BadRequest);
+
+                case "/v1/me":
+                    return MeStatus == HttpStatusCode.OK ? json(HttpStatusCode.OK, ME) : new HttpResponseMessage(MeStatus);
+
+                case "/v1/auth/logout":
+                    SignOuts++;
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+
+                default:
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
         }
 
-        public static string Complete(string token = "session-token") =>
-            $$"""{"status":"complete","sessionToken":"{{token}}","player":{{ME}}}""";
-
-        private HttpResponseMessage signedOut()
+        /// <summary>The browser coming back to the client after osu!, as the real server would send it.</summary>
+        public async Task<string> BrowserReturnsAsync(string query)
         {
-            SignOuts++;
-            return new HttpResponseMessage(HttpStatusCode.NoContent);
+            using var browser = new HttpClient();
+            // ConfigureAwait(false): tests block on this from the update thread, which has its own synchronisation context.
+            return await browser.GetStringAsync(new Uri($"http://127.0.0.1:{Port}/offbeat-sign-in?{query}")).ConfigureAwait(false);
         }
 
         private static HttpResponseMessage json(HttpStatusCode status, string body) =>

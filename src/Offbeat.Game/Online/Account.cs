@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Offbeat.Game.Store;
@@ -30,6 +31,12 @@ namespace Offbeat.Game.Online
         private readonly Func<Uri, OnlineApi> api;
         private CancellationTokenSource? signingIn;
 
+        /// <summary>Which sign-in is current: a result from an older one (cancelled, or replaced) is ignored.</summary>
+        private int generation;
+
+        /// <summary>Only osu!'s own sign-in page is ever opened, whatever a server says.</summary>
+        public const string OSU_AUTHORIZE_PREFIX = "https://osu.ppy.sh/oauth/authorize?";
+
         [Resolved(CanBeNull = true)]
         private LocalDatabase? database { get; set; }
 
@@ -58,7 +65,7 @@ namespace Offbeat.Game.Online
         public Player? Player { get; private set; }
 
         /// <summary>The session token, for calls that need one (leaderboard submissions).</summary>
-        public string? SessionToken => Server == null ? null : credentials.Read(credentialKey(Server));
+        public string? SessionToken => Server == null ? null : readToken(Server);
 
         /// <summary>Set by sign-in when it opens the browser (for tests).</summary>
         public string? LastOpenedUrl { get; private set; }
@@ -96,7 +103,7 @@ namespace Offbeat.Game.Online
             return null;
         }
 
-        /// <summary>Opens osu! in the browser to sign in, and waits for it.</summary>
+        /// <summary>Opens osu! in the browser to sign in, and waits for the browser to come back.</summary>
         public void SignIn()
         {
             if (Server is not Uri server)
@@ -108,15 +115,18 @@ namespace Offbeat.Game.Online
             if (State.Value == AccountState.SigningIn)
                 return;
 
+            signingIn?.Dispose();
             signingIn = new CancellationTokenSource();
+            int attempt = ++generation;
             State.Value = AccountState.SigningIn;
             Message.Value = "Opening osu! in your browser…";
-            _ = signIn(server, signingIn.Token);
+            _ = signIn(server, attempt, signingIn.Token);
         }
 
         /// <summary>Stops waiting for a sign-in.</summary>
         public void CancelSignIn()
         {
+            generation++;
             signingIn?.Cancel();
             if (State.Value == AccountState.SigningIn)
                 State.Value = AccountState.SignedOut;
@@ -132,59 +142,90 @@ namespace Offbeat.Game.Online
             signOutLocally();
         }
 
-        private async Task signIn(Uri server, CancellationToken cancellation)
+        private async Task signIn(Uri server, int attempt, CancellationToken cancellation)
         {
-            using var client = api(server);
-
             try
             {
-                var start = await client.StartSignInAsync(cancellation).ConfigureAwait(false);
-                var deadline = DateTimeOffset.UtcNow.AddSeconds(start.ExpiresInSeconds);
+                using var loopback = new LoopbackListener();
+                using var client = api(server);
+                var start = await client.StartSignInAsync(loopback.Port, cancellation).ConfigureAwait(false);
+
+                if (start.AuthorizeUrl?.StartsWith(OSU_AUTHORIZE_PREFIX, StringComparison.Ordinal) != true)
+                {
+                    Schedule(() => failed(attempt, "The server sent an unexpected sign-in address, so it wasn't opened."));
+                    return;
+                }
 
                 Schedule(() =>
                 {
+                    if (attempt != generation)
+                        return;
                     LastOpenedUrl = start.AuthorizeUrl;
                     host?.OpenUrlExternally(start.AuthorizeUrl);
                     Message.Value = "Waiting for you to sign in with osu! in your browser…";
                 });
 
-                while (DateTimeOffset.UtcNow < deadline)
+                using var expiry = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                expiry.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(start.ExpiresInSeconds, 30, 3600)));
+
+                (string? code, string? error) result;
+                try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(start.PollIntervalSeconds, 1, 10)), cancellation).ConfigureAwait(false);
-                    var poll = await client.PollSignInAsync(start.LoginId, cancellation).ConfigureAwait(false);
-
-                    switch (poll.Status)
-                    {
-                        case "pending":
-                            continue;
-
-                        case "complete" when poll.SessionToken != null && poll.Player != null:
-                            Schedule(() => signedIn(server, poll.SessionToken, poll.Player));
-                            return;
-
-                        default:
-                            Schedule(() => failed(poll.Error ?? "Sign-in didn't finish. Try again."));
-                            return;
-                    }
+                    result = await loopback.WaitAsync(expiry.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                {
+                    Schedule(() => failed(attempt, "The sign-in expired. Try again."));
+                    return;
                 }
 
-                Schedule(() => failed("The sign-in expired. Try again."));
+                if (result.code is not string code)
+                {
+                    Schedule(() => failed(attempt, describe(result.error)));
+                    return;
+                }
+
+                var done = await client.CompleteSignInAsync(start.LoginId, code, cancellation).ConfigureAwait(false);
+                Schedule(() => signedIn(server, attempt, done.SessionToken, done.Player));
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
             }
             catch (OnlineException e)
             {
-                Schedule(() => failed(e.Message));
+                Schedule(() => failed(attempt, e.Message));
+            }
+            catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or InvalidOperationException or NullReferenceException)
+            {
+                Logger.Error(e, "Sign-in failed.");
+                Schedule(() => failed(attempt, "Sign-in didn't work. Try again."));
             }
         }
 
-        private void signedIn(Uri server, string token, Player player)
+        private static string describe(string? error) => error switch
         {
-            if (Server != server || State.Value != AccountState.SigningIn)
-                return; // cancelled, or the server changed, meanwhile
+            "cancelled" => "You cancelled the sign-in.",
+            "banned" => "This account can't sign in.",
+            "osu-unreachable" => "osu! couldn't be reached to finish signing in. Try again.",
+            _ => "osu! didn't sign you in. Try again.",
+        };
 
-            credentials.Write(credentialKey(server), token);
+        private void signedIn(Uri server, int attempt, string token, Player player)
+        {
+            if (attempt != generation || Server != server || State.Value != AccountState.SigningIn)
+                return; // cancelled, replaced, or the server changed, meanwhile
+
+            try
+            {
+                credentials.Write(credentialKey(server), token);
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Logger.Error(e, "Couldn't keep the session token.");
+                failed(attempt, "Signed in, but Windows wouldn't store the session. Try again.");
+                return;
+            }
+
             database?.SetSetting(username_setting, player.Username);
             Player = player;
             Username = player.Username;
@@ -192,9 +233,9 @@ namespace Offbeat.Game.Online
             Message.Value = string.Empty;
         }
 
-        private void failed(string message)
+        private void failed(int attempt, string message)
         {
-            if (State.Value != AccountState.SigningIn)
+            if (attempt != generation || State.Value != AccountState.SigningIn)
                 return;
 
             State.Value = AccountState.SignedOut;
@@ -221,7 +262,8 @@ namespace Offbeat.Game.Online
             {
                 Schedule(() =>
                 {
-                    if (Server != server)
+                    // Only if it's still that token: the player may have signed out and in again meanwhile.
+                    if (Server != server || SessionToken != token)
                         return;
                     signOutLocally();
                     Message.Value = e.Message;
@@ -249,12 +291,38 @@ namespace Offbeat.Game.Online
 
         private void signOutLocally()
         {
+            generation++;
             signingIn?.Cancel();
             if (Server != null)
-                credentials.Delete(credentialKey(Server));
+            {
+                try
+                {
+                    credentials.Delete(credentialKey(Server));
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    Logger.Error(e, "Couldn't remove the session token.");
+                }
+            }
+
             Player = null;
             Username = null;
             State.Value = AccountState.SignedOut;
+        }
+
+        /// <summary>The stored token, or null if there isn't one (or the credential store can't be read).</summary>
+        private string? readToken(Uri server)
+        {
+            try
+            {
+                string? token = credentials.Read(credentialKey(server));
+                return string.IsNullOrEmpty(token) ? null : token;
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Logger.Error(e, "Couldn't read the session token.");
+                return null;
+            }
         }
 
         /// <summary>One credential per server, so switching servers never sends a token to the wrong one.</summary>

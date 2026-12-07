@@ -32,7 +32,7 @@ namespace Offbeat.Desktop.Online
             {
                 var credential = Marshal.PtrToStructure<CREDENTIAL>(pointer);
                 if (credential.CredentialBlobSize == 0 || credential.CredentialBlob == 0)
-                    return string.Empty;
+                    return null;
 
                 byte[] blob = new byte[credential.CredentialBlobSize];
                 Marshal.Copy(credential.CredentialBlob, blob, 0, blob.Length);
