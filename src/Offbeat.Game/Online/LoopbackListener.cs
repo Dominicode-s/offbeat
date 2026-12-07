@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,49 +11,97 @@ namespace Offbeat.Game.Online
 {
     /// <summary>
     /// Waits on a loopback port for the browser to come back from signing in: the server redirects it here with a one-time
-    /// code (or what went wrong). Only this machine can connect, which is what makes the code safe to send this way.
+    /// code (or what went wrong) and the tag this listener gave it. Only this machine can connect, which is what makes the
+    /// code safe to send this way; the tag means a web page poking the port can't end the wait.
     /// </summary>
     public sealed class LoopbackListener : IDisposable
     {
         public const string PATH = "/offbeat-sign-in";
+
+        /// <summary>How long one connection gets to send its request: an idle one (a browser's speculative socket) mustn't hold up the rest.</summary>
+        public static readonly TimeSpan CONNECTION_TIMEOUT = TimeSpan.FromSeconds(5);
 
         private readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
 
         public LoopbackListener()
         {
             listener.Start();
+            Tag = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         }
 
         public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        /// <summary>The query the browser brings (code=… or error=…). Anything else that connects is answered and ignored.</summary>
+        /// <summary>Sent to the server when starting, and expected back on the return.</summary>
+        public string Tag { get; }
+
+        /// <summary>The return's code, or its error. Anything else that connects is answered and ignored.</summary>
         public async Task<(string? Code, string? Error)> WaitAsync(CancellationToken cancellation)
         {
-            while (true)
+            var result = new TaskCompletionSource<(string?, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = cancellation.Register(() => result.TrySetCanceled(cancellation));
+
+            // Each connection on its own, so one slow or idle one can't block the browser's.
+            _ = Task.Run(async () =>
             {
-                using var client = await listener.AcceptTcpClientAsync(cancellation).ConfigureAwait(false);
-                client.ReceiveTimeout = 5000;
-                await using var stream = client.GetStream();
-
-                string? target = await readRequestTarget(stream, cancellation).ConfigureAwait(false);
-                if (target == null || !target.StartsWith(PATH + "?", StringComparison.Ordinal))
+                while (!cancellation.IsCancellationRequested && !result.Task.IsCompleted)
                 {
-                    await respond(stream, "404 Not Found", "Not here.", cancellation).ConfigureAwait(false);
-                    continue;
+                    TcpClient client;
+                    try
+                    {
+                        client = await listener.AcceptTcpClientAsync(cancellation).ConfigureAwait(false);
+                    }
+                    catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException)
+                    {
+                        return;
+                    }
+
+                    _ = handle(client, result, cancellation);
                 }
+            }, CancellationToken.None);
 
-                var query = System.Web.HttpUtility.ParseQueryString(target[(PATH.Length + 1)..]);
-                string? code = query["code"], error = query["error"];
-
-                await respond(stream, "200 OK", code != null
-                    ? "Signed in. You can close this tab and go back to Offbeat."
-                    : "Sign-in didn't finish. Go back to Offbeat to try again.", cancellation).ConfigureAwait(false);
-
-                return (code, code == null ? error ?? "unknown" : null);
-            }
+            return await result.Task.ConfigureAwait(false);
         }
 
         public void Dispose() => listener.Stop();
+
+        private async Task handle(TcpClient client, TaskCompletionSource<(string?, string?)> result, CancellationToken cancellation)
+        {
+            using (client)
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            {
+                deadline.CancelAfter(CONNECTION_TIMEOUT);
+
+                try
+                {
+                    await using var stream = client.GetStream();
+                    string? target = await readRequestTarget(stream, deadline.Token).ConfigureAwait(false);
+
+                    if (target == null || !target.StartsWith(PATH + "?", StringComparison.Ordinal))
+                    {
+                        await respond(stream, "404 Not Found", "Not here.", deadline.Token).ConfigureAwait(false);
+                        return;
+                    }
+
+                    var query = System.Web.HttpUtility.ParseQueryString(target[(PATH.Length + 1)..]);
+                    if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(query["tag"] ?? string.Empty), Encoding.ASCII.GetBytes(Tag)))
+                    {
+                        await respond(stream, "404 Not Found", "Not here.", deadline.Token).ConfigureAwait(false);
+                        return;
+                    }
+
+                    string? code = query["code"], error = query["error"];
+                    await respond(stream, "200 OK", code != null
+                        ? "Signed in. You can close this tab and go back to Offbeat."
+                        : "Sign-in didn't finish. Go back to Offbeat to try again.", deadline.Token).ConfigureAwait(false);
+
+                    result.TrySetResult((code, code == null ? error ?? "unknown" : null));
+                }
+                catch (Exception e) when (e is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
+                {
+                    // That connection's problem (reset, idle, closed early); the wait goes on.
+                }
+            }
+        }
 
         /// <summary>"GET /path?query HTTP/1.1" → "/path?query", reading at most a few KB.</summary>
         private static async Task<string?> readRequestTarget(NetworkStream stream, CancellationToken cancellation)

@@ -22,6 +22,9 @@ namespace Offbeat.Game.Tests.Online
         /// <summary>The loopback port the client asked to come back to.</summary>
         public int? Port { get; private set; }
 
+        /// <summary>The tag it'll know the return by.</summary>
+        public string? Tag { get; private set; }
+
         public string AuthorizeUrl { get; set; } = "https://osu.ppy.sh/oauth/authorize?x";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -36,6 +39,7 @@ namespace Offbeat.Game.Tests.Online
             {
                 case "/v1/auth/start":
                     Port = JsonDocument.Parse(body).RootElement.GetProperty("port").GetInt32();
+                    Tag = JsonDocument.Parse(body).RootElement.GetProperty("returnTag").GetString();
                     return json(HttpStatusCode.OK, $$"""{"loginId":"L","authorizeUrl":"{{AuthorizeUrl}}","expiresInSeconds":600}""");
 
                 case "/v1/auth/complete":
@@ -60,7 +64,7 @@ namespace Offbeat.Game.Tests.Online
         {
             using var browser = new HttpClient();
             // ConfigureAwait(false): tests block on this from the update thread, which has its own synchronisation context.
-            return await browser.GetStringAsync(new Uri($"http://127.0.0.1:{Port}/offbeat-sign-in?{query}")).ConfigureAwait(false);
+            return await browser.GetStringAsync(new Uri($"http://127.0.0.1:{Port}/offbeat-sign-in?tag={Tag}&{query}")).ConfigureAwait(false);
         }
 
         private static HttpResponseMessage json(HttpStatusCode status, string body) =>

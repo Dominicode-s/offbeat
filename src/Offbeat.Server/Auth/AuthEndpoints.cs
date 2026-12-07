@@ -17,8 +17,8 @@ namespace Offbeat.Server.Auth
     /// <summary>A signed-in player, as the API describes them.</summary>
     public sealed record PlayerInfo(long Id, long OsuId, string Username, string? Country, int? GlobalRank);
 
-    /// <summary>Starting a sign-in: the loopback port the client is listening on.</summary>
-    public sealed record StartRequest(int Port);
+    /// <summary>Starting a sign-in: the loopback port the client is listening on, and a tag it'll know the return by.</summary>
+    public sealed record StartRequest(int Port, string ReturnTag);
 
     public sealed record StartResponse(string LoginId, string AuthorizeUrl, int ExpiresInSeconds);
 
@@ -62,6 +62,8 @@ namespace Offbeat.Server.Auth
                 return Results.Problem("Sign-in isn't set up on this server.", statusCode: StatusCodes.Status503ServiceUnavailable);
             if (request.Port is < 1024 or > 65535)
                 return Results.Problem("Not a usable port.", statusCode: StatusCodes.Status400BadRequest);
+            if (string.IsNullOrEmpty(request.ReturnTag) || request.ReturnTag.Length > 64)
+                return Results.Problem("Not a usable return tag.", statusCode: StatusCodes.Status400BadRequest);
 
             string loginId = Secrets.New();
             string state = Secrets.New();
@@ -70,11 +72,13 @@ namespace Offbeat.Server.Auth
             await execute(database, "DELETE FROM login_attempts WHERE expires_at < now()", cancellation).ConfigureAwait(false);
             await execute(database, "DELETE FROM sessions WHERE expires_at < now()", cancellation).ConfigureAwait(false);
 
-            await using (var command = database.CreateCommand("INSERT INTO login_attempts (id_hash, state, port, expires_at) VALUES ($1, $2, $3, now() + $4)"))
+            await using (var command = database.CreateCommand(
+                             "INSERT INTO login_attempts (id_hash, state, port, return_tag, expires_at) VALUES ($1, $2, $3, $4, now() + $5)"))
             {
                 command.Parameters.Add(new NpgsqlParameter { Value = Secrets.Hash(loginId) });
                 command.Parameters.Add(new NpgsqlParameter { Value = state });
                 command.Parameters.Add(new NpgsqlParameter { Value = request.Port });
+                command.Parameters.Add(new NpgsqlParameter { Value = request.ReturnTag });
                 command.Parameters.Add(new NpgsqlParameter { Value = LOGIN_LIFETIME });
                 await command.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false);
             }
@@ -93,16 +97,17 @@ namespace Offbeat.Server.Auth
                 return page(HttpStatusCode.BadRequest, "That sign-in link isn't complete. Start again from Offbeat.");
 
             // Claim the attempt before anything else, so a repeated or late callback can't race this one.
-            int? port = null;
+            Loopback? found = null;
             await using (var claim = database.CreateCommand(
-                             "UPDATE login_attempts SET claimed = true WHERE state = $1 AND NOT claimed AND expires_at > now() RETURNING port"))
+                             "UPDATE login_attempts SET claimed = true WHERE state = $1 AND NOT claimed AND expires_at > now() RETURNING port, return_tag"))
             {
                 claim.Parameters.Add(new NpgsqlParameter { Value = state });
-                if (await claim.ExecuteScalarAsync(done).ConfigureAwait(false) is int p)
-                    port = p;
+                await using var reader = await claim.ExecuteReaderAsync(done).ConfigureAwait(false);
+                if (await reader.ReadAsync(done).ConfigureAwait(false))
+                    found = new Loopback(reader.GetInt32(0), reader.GetString(1));
             }
 
-            if (port is not int loopback)
+            if (found is not Loopback loopback)
                 return page(HttpStatusCode.BadRequest, "That sign-in has expired or was already used. Start again from Offbeat.");
 
             if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code))
@@ -157,7 +162,7 @@ namespace Offbeat.Server.Auth
                 bind.Parameters.Add(new NpgsqlParameter { Value = state });
 
                 if (await bind.ExecuteNonQueryAsync(done).ConfigureAwait(false) == 0)
-                    return page(HttpStatusCode.BadRequest, "That sign-in expired while osu! was answering. Start again from Offbeat.");
+                    return BackToClient(loopback, error: "expired");
             }
 
             return BackToClient(loopback, code: completion);
@@ -230,11 +235,14 @@ namespace Offbeat.Server.Auth
         internal static PlayerInfo ReadPlayer(NpgsqlDataReader r) => new PlayerInfo(
             r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetInt32(4));
 
+        /// <summary>The client's loopback listener: its port, and the tag it'll know this return by.</summary>
+        internal readonly record struct Loopback(int Port, string Tag);
+
         /// <summary>Sends the browser to the client's loopback listener, with the completion code or what went wrong.</summary>
-        internal static IResult BackToClient(int port, string? code = null, string? error = null)
+        internal static IResult BackToClient(Loopback loopback, string? code = null, string? error = null)
         {
             string query = code != null ? "code=" + Uri.EscapeDataString(code) : "error=" + Uri.EscapeDataString(error ?? "unknown");
-            return Results.Redirect($"http://127.0.0.1:{port}{LOOPBACK_PATH}?{query}");
+            return Results.Redirect($"http://127.0.0.1:{loopback.Port}{LOOPBACK_PATH}?tag={Uri.EscapeDataString(loopback.Tag)}&{query}");
         }
 
         private static async Task execute(NpgsqlDataSource database, string sql, CancellationToken cancellation)

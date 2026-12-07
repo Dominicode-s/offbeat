@@ -67,8 +67,8 @@ namespace Offbeat.Game.Online
         }
 
         /// <summary>Starts a sign-in that will come back to <paramref name="port"/> (a <see cref="LoopbackListener"/>'s).</summary>
-        public Task<SignInStart> StartSignInAsync(int port, CancellationToken cancellation) =>
-            send(new HttpRequestMessage(HttpMethod.Post, "v1/auth/start") { Content = JsonContent.Create(new StartBody(port), OnlineJsonContext.Default.StartBody) },
+        public Task<SignInStart> StartSignInAsync(int port, string returnTag, CancellationToken cancellation) =>
+            send(new HttpRequestMessage(HttpMethod.Post, "v1/auth/start") { Content = JsonContent.Create(new StartBody(port, returnTag), OnlineJsonContext.Default.StartBody) },
                 OnlineJsonContext.Default.SignInStart, cancellation);
 
         /// <summary>Finishes it with the code the browser brought back.</summary>
@@ -129,7 +129,7 @@ namespace Offbeat.Game.Online
         }
     }
 
-    internal sealed record StartBody(int Port);
+    internal sealed record StartBody(int Port, string ReturnTag);
 
     internal sealed record CompleteBody(string LoginId, string Code);
 

@@ -55,7 +55,7 @@ namespace Offbeat.Server.Tests
         {
             await using var server = new ServerFactory(unreachable);
             using var client = server.CreateClient();
-            var response = await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port));
+            var response = await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port, "tag"));
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
         }
 
@@ -83,6 +83,7 @@ namespace Offbeat.Server.Tests
             var back = await client.GetAsync($"/v1/auth/callback?code=abc&state={stateOf(start)}");
             Assert.That(back.StatusCode, Is.EqualTo(HttpStatusCode.Redirect));
             Assert.That(back.Headers.Location!.GetLeftPart(UriPartial.Path), Is.EqualTo($"http://127.0.0.1:{port}/offbeat-sign-in"));
+            Assert.That(QueryHelpers.ParseQuery(back.Headers.Location.Query)["tag"].ToString(), Is.EqualTo("tag"), "the client's tag, so it knows the return");
             string code = QueryHelpers.ParseQuery(back.Headers.Location.Query)["code"]!;
             Assert.That(osu.Revoked, Is.EqualTo(1), "osu!'s token isn't kept");
 
@@ -211,17 +212,17 @@ namespace Offbeat.Server.Tests
             await using var server = new ServerFactory(db.ConnectionString, migrate: true) { SignIn = true, Osu = new FakeOsu() };
             using var client = browser(server);
 
-            Assert.That((await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(80))).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(80, "tag"))).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
             for (int i = 0; i < 9; i++)
-                Assert.That((await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port))).StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That((await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port))).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
+                Assert.That((await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port, "tag"))).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That((await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port, "tag"))).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
         }
 
         /// <summary>A client that, like a browser here, doesn't follow the redirect to the (absent) loopback listener.</summary>
         private static HttpClient browser(ServerFactory server) => server.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         private static async Task<StartResponse> startAsync(HttpClient client) =>
-            (await (await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port))).Content.ReadFromJsonAsync<StartResponse>())!;
+            (await (await client.PostAsJsonAsync("/v1/auth/start", new StartRequest(port, "tag"))).Content.ReadFromJsonAsync<StartResponse>())!;
 
         private static string stateOf(StartResponse start) => Uri.EscapeDataString(QueryHelpers.ParseQuery(new Uri(start.AuthorizeUrl).Query)["state"]!);
 

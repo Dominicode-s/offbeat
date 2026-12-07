@@ -148,7 +148,7 @@ namespace Offbeat.Game.Online
             {
                 using var loopback = new LoopbackListener();
                 using var client = api(server);
-                var start = await client.StartSignInAsync(loopback.Port, cancellation).ConfigureAwait(false);
+                var start = await client.StartSignInAsync(loopback.Port, loopback.Tag, cancellation).ConfigureAwait(false);
 
                 if (start.AuthorizeUrl?.StartsWith(OSU_AUTHORIZE_PREFIX, StringComparison.Ordinal) != true)
                 {
@@ -207,6 +207,7 @@ namespace Offbeat.Game.Online
             "cancelled" => "You cancelled the sign-in.",
             "banned" => "This account can't sign in.",
             "osu-unreachable" => "osu! couldn't be reached to finish signing in. Try again.",
+            "expired" => "The sign-in expired. Try again.",
             _ => "osu! didn't sign you in. Try again.",
         };
 

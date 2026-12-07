@@ -6,6 +6,8 @@ CREATE TABLE login_attempts (
     id_hash         bytea PRIMARY KEY,
     state           text NOT NULL UNIQUE,
     port            integer NOT NULL CHECK (port BETWEEN 1024 AND 65535),
+    -- Echoed in the redirect, so the client can tell the real return from a web page poking its port.
+    return_tag      text NOT NULL,
     claimed         boolean NOT NULL DEFAULT false,
     user_id         bigint REFERENCES users (id) ON DELETE CASCADE,
     completion_hash bytea,
