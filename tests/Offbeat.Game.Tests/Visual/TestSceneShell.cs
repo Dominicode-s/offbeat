@@ -79,6 +79,24 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
+        public void TestScreenThatExitsItselfCanBeReopened()
+        {
+            AddStep("home exits itself", () => shell.CurrentScreen!.Exit());
+            AddUntilStep("nothing current", () => shell.CurrentScreen == null);
+            AddStep("open home", () => shell.Navigate(0));
+            AddUntilStep("home is shown", () => shown<HomeScreen>());
+        }
+
+        [Test]
+        public void TestRepeatedNavigationKeepsOneScreen()
+        {
+            AddRepeatStep("alternate", () => shell.Navigate(shell.CurrentScreen is HomeScreen ? 1 : 0), 6);
+            AddUntilStep("settled", () => shell.CurrentScreen?.IsLoaded == true);
+            AddStep("reselect", () => shell.Navigate(shell.CurrentScreen is HomeScreen ? 0 : 1));
+            AddAssert("one screen in the stack", () => shell.CurrentScreen!.GetParentScreen() == null);
+        }
+
+        [Test]
         public void TestReselectingCurrentDoesNothing()
         {
             OffbeatScreen? before = null;

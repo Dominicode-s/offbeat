@@ -135,7 +135,7 @@ namespace Offbeat.FontBaker
             double scale = (double)font_size / face.UnitsPerEm;
 
             // Printable ASCII plus Latin-1 letters and the typographic punctuation baked above.
-            var ascii = glyphs.Where(g => g.Char is (>= 33 and <= 126) or (>= 192 and <= 255) or >= 0x2018).ToList();
+            var ascii = glyphs.Where(g => g.Char is (>= 33 and <= 126) or 0xA1 or 0xAB or 0xBB or 0xBF or (>= 192 and <= 255) or >= 0x2013).ToList();
             var pairs = new List<(int, int, int)>();
             using var buffer = new HarfBuzzSharp.Buffer();
 

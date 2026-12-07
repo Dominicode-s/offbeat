@@ -43,6 +43,13 @@ namespace Offbeat.Game.Shell
 
             Rail.Selected += Navigate;
             stack.ScreenPushed += (_, _) => applyPending();
+
+            // A screen that exits by itself leaves nothing current: forget it, so it can be opened again.
+            stack.ScreenExited += (_, next) =>
+            {
+                if (next == null)
+                    current = -1;
+            };
         }
 
         public NavigationRail Rail { get; }
@@ -93,8 +100,9 @@ namespace Offbeat.Game.Shell
             if (index == current)
                 return;
 
-            current = index;
+            // Exit first: exiting the only screen raises ScreenExited, which clears current.
             stack.CurrentScreen?.Exit();
+            current = index;
             stack.Push(destinations[index]());
         }
     }
