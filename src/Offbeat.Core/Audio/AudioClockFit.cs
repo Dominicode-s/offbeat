@@ -27,6 +27,9 @@ namespace Offbeat.Core.Audio
         /// </summary>
         public const int RESET_AFTER_REJECTIONS = 50;
 
+        /// <summary>Largest believable difference between the measured and nominal rate (1000 ppm).</summary>
+        public const double MAX_RATE_ERROR = 0.001;
+
         /// <summary>Observations needed before a fit with an already-known rate is ready again after a reset.</summary>
         public const int MIN_OBSERVATIONS = 16;
 
@@ -183,8 +186,10 @@ namespace Offbeat.Core.Audio
             // Measure the rate once the frames span enough audio; until then use the rate from before a reset, or nominal.
             double newSlope = varX > 0 && rateMeasured ? (sxy - sx * sy / n) / varX : knownSlope ?? nominalNanosPerFrame;
 
-            // A real device is within a fraction of a percent of nominal; anything else is bad data.
-            if (Math.Abs(newSlope / nominalNanosPerFrame - 1) > 0.01)
+            // Real devices are within a few hundred ppm of nominal. A larger difference means the window contains a step
+            // (e.g. a glitch during the first two seconds) rather than a rate: don't believe it, and above all don't carry
+            // it over a restart, where it would keep the fit restarting for the rest of the session.
+            if (Math.Abs(newSlope / nominalNanosPerFrame - 1) > MAX_RATE_ERROR)
                 newSlope = nominalNanosPerFrame;
 
             slope = newSlope;

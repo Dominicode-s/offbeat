@@ -139,6 +139,39 @@ namespace Offbeat.Core.Tests.Audio
             Assert.That(fit.TimeOfFrame((1100 + needed) * 96), Is.EqualTo(t0 + needed * 2_000_000L).Within(50_000));
         }
 
+        [TestCase(10_000_000)]
+        [TestCase(-10_000_000)]
+        public void TestGlitchDuringColdStartDoesNotPoisonTheRate(long step)
+        {
+            // A 10 ms step 1 s into the stream, before the rate is measured: the window then holds a step, and a slope
+            // fitted across it is ~0.75% off. That must not be believed or carried over restarts.
+            var fit = new AudioClockFit(rate);
+            const long t0 = 0;
+            long worst = 0, notReady = 0;
+
+            for (int i = 0; i < 30_000; i++) // 60 s
+            {
+                long shift = i >= 500 ? step : 0;
+                long truth = t0 + i * 2_000_000L + shift;
+                long frame = i * 96L;
+
+                if (i > 3000)
+                {
+                    if (fit.IsReady)
+                        worst = Math.Max(worst, Math.Abs(fit.TimeOfFrame(frame) - truth));
+                    else
+                        notReady++;
+                }
+
+                fit.Add(truth, frame);
+            }
+
+            Assert.That(fit.MeasuredSampleRate, Is.EqualTo(rate).Within(rate * 0.0002), "rate recovered");
+            Assert.That(fit.Resets, Is.LessThanOrEqualTo(2), "no endless restart loop");
+            Assert.That(worst, Is.LessThan(1_000_000));
+            Assert.That(notReady, Is.Zero, "settled after the first few seconds");
+        }
+
         [Test]
         public void TestColdStartNeedsTwoSeconds()
         {

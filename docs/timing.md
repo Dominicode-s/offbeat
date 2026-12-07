@@ -54,6 +54,13 @@ the last ~4 s (`AudioClockFit`). A beat's time is the fitted time of its first s
   rate uncertain enough to misplace a beat one second ahead by about a millisecond.
 - Reads more than 2 ms from the fit are rejected; 50 in a row (or the position jumping backwards) mean the mapping
   itself changed, e.g. after an underrun, and the fit starts over.
+- After a step the device's rate is unchanged, so the fit keeps the measured rate and is ready again after 16 reads
+  (~30 ms); only a cold start needs the full 2 s. Measured rates more than 1000 ppm from nominal are not believed:
+  that size of difference means the window contains a step, not a rate.
+- A few rejections in a row make the fit report not ready at once, before the reset threshold is reached.
+- Known limits: steps just under the 2 ms outlier threshold aren't detected and are absorbed over the ~4 s window, and
+  the first one or two reads after a larger step are still answered from the old mapping. Both are rare (they need an
+  audio glitch) and bounded by the step size.
 - Beat times are only available through `TryGetBeatTime`, which refuses while the fit isn't ready or the metronome
   is stopped.
 
