@@ -51,6 +51,9 @@ namespace Offbeat.Game.Store
         /// <summary>Whether profiles can be stored (false on the unmigrated last-resort database).</summary>
         public bool IsAvailable => database.Version >= 2;
 
+        /// <summary>Whether what's stored only lasts this session (the database couldn't be opened, so a stand-in is used).</summary>
+        public bool IsTemporary => database.IsTemporary;
+
         public IReadOnlyList<HardwareProfile> Profiles() => !IsAvailable ? Array.Empty<HardwareProfile>() : database.Use(c =>
         {
             using var command = c.CreateCommand();
@@ -108,9 +111,25 @@ namespace Offbeat.Game.Store
                 }
             }
 
-            var chosen = profiles.Count > 0 ? profiles[0] : Create(DEFAULT_PROFILE_NAME);
+            var chosen = profiles.Count > 0 ? profiles[0] : createDefault();
             SetCurrent(chosen);
             return chosen;
+        }
+
+        private HardwareProfile createDefault()
+        {
+            try
+            {
+                return Create(DEFAULT_PROFILE_NAME);
+            }
+            catch (ArgumentException)
+            {
+                // Another Offbeat made it first: use theirs.
+                var profiles = Profiles();
+                if (profiles.Count == 0)
+                    throw;
+                return profiles[0];
+            }
         }
 
         public void SetCurrent(HardwareProfile profile)

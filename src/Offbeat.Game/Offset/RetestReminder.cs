@@ -1,9 +1,12 @@
+using System;
 using Offbeat.Game.Audio;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Store;
 using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Logging;
 
 namespace Offbeat.Game.Offset
 {
@@ -18,6 +21,9 @@ namespace Offbeat.Game.Offset
 
         [Resolved(CanBeNull = true)]
         private AudioOutputMonitor? monitor { get; set; }
+
+        /// <summary>Bound to the monitor's: a binding this drawable owns is undone when it's disposed, so no leak.</summary>
+        private readonly Bindable<AudioDeviceIdentity?> output = new Bindable<AudioDeviceIdentity?>();
 
         private TextFlowContainer text = null!;
 
@@ -37,7 +43,7 @@ namespace Offbeat.Game.Offset
             InternalChild = text = new TextFlowContainer(t =>
             {
                 t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
-                t.Colour = OffbeatColours.SIGNAL;
+                t.Colour = OffbeatColours.PAPER;
             })
             {
                 RelativeSizeAxes = Axes.X,
@@ -48,7 +54,10 @@ namespace Offbeat.Game.Offset
         protected override void LoadComplete()
         {
             base.LoadComplete();
-            monitor?.Current.BindValueChanged(_ => Refresh(), true);
+            if (monitor != null)
+                output.BindTo(monitor.Current);
+
+            output.BindValueChanged(_ => Refresh(), true);
         }
 
         /// <summary>Checks again: call after the profile changes or a result is saved.</summary>
@@ -60,8 +69,20 @@ namespace Offbeat.Game.Offset
                 return;
             }
 
-            var current = monitor.Current.Value;
-            var latest = store.LatestAudioResult(store.Current());
+            var current = output.Value;
+            OffsetResult? latest;
+
+            try
+            {
+                latest = store.LatestAudioResult(store.Current());
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or ArgumentException)
+            {
+                // A reminder isn't worth crashing over (e.g. another Offbeat holding the database).
+                Logger.Error(e, "Couldn't check whether the offset needs re-testing.");
+                show(null);
+                return;
+            }
 
             show(ProfileStore.NeedsRetest(latest, current)
                 ? $"Your audio output has changed since this profile's offset was measured (on {latest!.Device!.Name}, now {current!.Name}). "

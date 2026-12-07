@@ -350,7 +350,7 @@ namespace Offbeat.Game.Screens
                 var profile = picker?.Current ?? store.Current();
                 LastSaved = store.Save(profile, finished, outputMonitor?.Refresh());
                 reminder.Refresh();
-                return $"Saved to {profile.Name}.";
+                return store.IsTemporary ? $"Kept for this session only, in {profile.Name}." : $"Saved to {profile.Name}.";
             }
             catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
             {

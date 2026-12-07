@@ -7,6 +7,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Graphics.UserInterface;
+using osu.Framework.Logging;
 
 namespace Offbeat.Game.Offset
 {
@@ -23,6 +24,7 @@ namespace Offbeat.Game.Offset
         private FillFlowContainer creating = null!;
         private ProfileNameBox nameBox = null!;
         private SpriteText error = null!;
+        private OffbeatButton newProfile = null!;
 
         /// <summary>Raised when the current profile changes.</summary>
         public event Action<HardwareProfile>? Changed;
@@ -49,7 +51,7 @@ namespace Offbeat.Game.Offset
                         Children = new Drawable[]
                         {
                             choices = new Container { AutoSizeAxes = Axes.Both },
-                            new OffbeatButton("New profile", showCreate) { Anchor = Anchor.TopLeft, Y = -8 },
+                            newProfile = new OffbeatButton("New profile", showCreate) { Anchor = Anchor.TopLeft, Y = -8 },
                         },
                     },
                     creating = new FillFlowContainer
@@ -69,18 +71,38 @@ namespace Offbeat.Game.Offset
                 },
             };
 
-            if (store.IsAvailable)
+            if (!store.IsAvailable)
             {
-                Current = store.Current();
-                rebuild();
+                unavailable("Profiles aren't available: progress isn't being saved this session.");
             }
             else
             {
-                error.Text = "Profiles aren't available: progress isn't being saved this session.";
+                try
+                {
+                    Current = store.Current();
+                    rebuild();
+
+                    if (store.IsTemporary)
+                        error.Text = "Profiles and results are kept for this session only: the database couldn't be opened.";
+                }
+                catch (Exception e) when (isStorageError(e))
+                {
+                    Logger.Error(e, "Couldn't read hardware profiles.");
+                    unavailable("Couldn't read your profiles. Is Offbeat open twice?");
+                }
             }
 
             nameBox.OnCommit += (_, _) => create();
         }
+
+        private void unavailable(string message)
+        {
+            error.Text = message;
+            newProfile.Hide();
+        }
+
+        private static bool isStorageError(Exception e) =>
+            e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or ArgumentException;
 
         private void rebuild()
         {
@@ -88,12 +110,22 @@ namespace Offbeat.Game.Offset
             var choice = new Choice<long>(profiles.Select(p => (p.Id, p.Name)), Current!.Id);
             choice.Changed += id =>
             {
-                var picked = store.Profiles().Single(p => p.Id == id);
+                var picked = profiles.Single(p => p.Id == id);
                 if (picked.Id == Current?.Id)
                     return;
 
                 Current = picked;
-                store.SetCurrent(picked);
+
+                try
+                {
+                    store.SetCurrent(picked);
+                }
+                catch (Exception e) when (isStorageError(e))
+                {
+                    // Still used for this session; it just won't be remembered.
+                    Logger.Error(e, "Couldn't remember the chosen profile.");
+                }
+
                 Changed?.Invoke(picked);
             };
 
@@ -132,6 +164,11 @@ namespace Offbeat.Game.Offset
             catch (ArgumentException e)
             {
                 error.Text = e.Message.Split(" (Parameter")[0];
+            }
+            catch (Exception e) when (isStorageError(e))
+            {
+                Logger.Error(e, "Couldn't create a profile.");
+                error.Text = "Couldn't save the new profile.";
             }
         }
 

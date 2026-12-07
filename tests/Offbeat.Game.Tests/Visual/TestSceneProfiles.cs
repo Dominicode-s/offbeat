@@ -141,8 +141,47 @@ namespace Offbeat.Game.Tests.Visual
             });
             AddUntilStep("loaded", () => screen.IsLoaded);
             AddAssert("explains", () => text().Contains("Profiles aren't available"));
+            AddAssert("no new-profile button", () => !text().Contains("New profile"));
             AddStep("finish a test", () => screen.FinishForTest(TempDatabase.Finished(OffsetTestMode.Audio, 20)));
             AddAssert("results still shown", () => screen.Results != null && text().Contains("Not saved"));
+        }
+
+        [Test]
+        public void TestTemporaryStorageSaysSo()
+        {
+            AddStep("show with a stand-in database", () =>
+            {
+                temp?.Dispose();
+                temp = new TempDatabase(path => LocalDatabase.Open(path, Migrations.ALL, isTemporary: true));
+                Child = new TestDependencies(
+                    (typeof(TimedInputPump), new TimedInputPump(NullTimedInputSource.INSTANCE)),
+                    (typeof(MetronomeHost), new MetronomeHost()),
+                    (typeof(ProfileStore), new ProfileStore(temp.Database)))
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = new ScreenStack(screen = new OffsetScreen()) { RelativeSizeAxes = Axes.Both },
+                };
+            });
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddAssert("picker says so", () => text().Contains("kept for this session only"));
+            AddStep("finish a test", () => screen.FinishForTest(TempDatabase.Finished(OffsetTestMode.Audio, 20)));
+            AddAssert("result says so", () => text().Contains("Kept for this session only, in My setup."));
+        }
+
+        [Test]
+        public void TestLeftScreenStopsListening()
+        {
+            Offset.RetestReminder old = null!;
+
+            AddStep("finish a test on headphones", () => screen.FinishForTest(TempDatabase.Finished(OffsetTestMode.Audio, 20)));
+            AddStep("leave the screen", () =>
+            {
+                old = screen.Reminder;
+                var holder = (TestDependencies)Child;
+                holder.Remove(holder.Children[1], true);
+            });
+            AddStep("output becomes the speakers", () => monitor.Current.Value = speakers);
+            AddAssert("the old reminder didn't react", () => !old.IsShown);
         }
 
         protected override void Dispose(bool isDisposing)
