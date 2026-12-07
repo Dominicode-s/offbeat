@@ -74,8 +74,9 @@ namespace Offbeat.Game.Store
                 {
                     SqliteConnection.ClearAllPools();
                     File.Move(path, aside);
-                    deleteIfExists(path + "-wal");
-                    deleteIfExists(path + "-shm");
+                    // The journal may hold the newest committed data: keep it with the copy, for recovery.
+                    moveIfExists(path + "-wal", aside + "-wal");
+                    moveIfExists(path + "-shm", aside + "-shm");
 
                     var fresh = Open(path);
                     fresh.Problem = $"The progress database was damaged and has been set aside as {Path.GetFileName(aside)}. Starting fresh.";
@@ -95,7 +96,20 @@ namespace Offbeat.Game.Store
                 problem = $"The progress database couldn't be opened ({e.Message}). Progress won't be saved this session.";
             }
 
-            var temporary = Open(":memory:", Migrations.ALL, isTemporary: true);
+            LocalDatabase temporary;
+
+            try
+            {
+                temporary = Open(":memory:", Migrations.ALL, isTemporary: true);
+            }
+            catch (Exception e) when (e is SqliteException or InvalidOperationException)
+            {
+                // A migration that fails even on an empty database is a bug that tests should have caught. Still don't
+                // take the app down: an unmigrated in-memory database, where storage calls fail but nothing else does.
+                temporary = Open(":memory:", Array.Empty<string>(), isTemporary: true);
+                problem += $" (Also: {e.Message})";
+            }
+
             temporary.Problem = problem;
             return temporary;
         }
@@ -123,7 +137,16 @@ namespace Offbeat.Game.Store
             }
             catch
             {
-                connection.Dispose();
+                // Closing can itself fail (e.g. rolling back a transaction a broken migration already ended); the original
+                // error is the one that matters.
+                try
+                {
+                    connection.Dispose();
+                }
+                catch (SqliteException)
+                {
+                }
+
                 throw;
             }
         }
@@ -194,39 +217,64 @@ namespace Offbeat.Game.Store
 
             for (int version = current + 1; version <= migrations.Count; version++)
             {
-                // BEGIN IMMEDIATE: takes the write lock up front, so two instances can't migrate at once.
-                using var transaction = connection.BeginTransaction(deferred: false);
+                string sql = migrations[version - 1];
 
-                // Another instance may have applied this migration while we waited for the lock.
-                if (userVersion(transaction) >= version)
+                // A migration must not control the transaction itself: a COMMIT part-way through would keep what came before
+                // it without recording the version, and every later launch would fail. Refuse before running anything.
+                if (transaction_control.IsMatch(sql))
+                    throw new InvalidOperationException($"Migration {version} contains transaction control (BEGIN/COMMIT/ROLLBACK/SAVEPOINT/RELEASE); migrations run inside a transaction of their own.");
+
+                // Plain BEGIN/COMMIT/ROLLBACK rather than SqliteTransaction: a wrapper object can't cope with a transaction
+                // that a broken migration already ended (its rollback-on-dispose then fails and keeps the file open).
+                // IMMEDIATE takes the write lock up front, so two instances can't migrate at once.
+                execute("BEGIN IMMEDIATE;");
+
+                try
                 {
-                    transaction.Rollback();
-                    continue;
+                    // Another instance may have applied this migration while we waited for the lock.
+                    if (userVersion(null) >= version)
+                    {
+                        execute("ROLLBACK;");
+                        continue;
+                    }
+
+                    execute(sql);
+
+                    // Backstop for anything the pattern above missed (e.g. END used as COMMIT).
+                    if (inAutocommit)
+                        throw new InvalidOperationException($"Migration {version} ended the transaction itself; migrations must not contain transaction control.");
+
+                    using (var check = connection.CreateCommand())
+                    {
+                        check.CommandText = "PRAGMA foreign_key_check;";
+                        using var reader = check.ExecuteReader();
+                        if (reader.Read())
+                            throw new InvalidOperationException($"Migration {version} left rows that violate a foreign key (table {reader.GetString(0)}).");
+                    }
+
+                    // PRAGMA doesn't take parameters; the value is an int from our own loop.
+                    execute($"PRAGMA user_version = {version.ToString(CultureInfo.InvariantCulture)};");
+                    execute("COMMIT;");
                 }
-
-                run(transaction, migrations[version - 1]);
-
-                // A migration must not end the transaction itself (COMMIT, END, ROLLBACK): what it did before that would be
-                // kept without the version being recorded, and every later launch would fail.
-                if (SQLitePCL.raw.sqlite3_get_autocommit(connection.Handle) != 0)
-                    throw new InvalidOperationException($"Migration {version} ended the transaction itself; migrations must not contain transaction control.");
-
-                using (var check = connection.CreateCommand())
+                catch
                 {
-                    check.Transaction = transaction;
-                    check.CommandText = "PRAGMA foreign_key_check;";
-                    using var reader = check.ExecuteReader();
-                    if (reader.Read())
-                        throw new InvalidOperationException($"Migration {version} left rows that violate a foreign key (table {reader.GetString(0)}).");
+                    if (!inAutocommit)
+                        execute("ROLLBACK;");
+                    throw;
                 }
-
-                // PRAGMA doesn't take parameters; the value is an int from our own loop.
-                run(transaction, $"PRAGMA user_version = {version.ToString(CultureInfo.InvariantCulture)};");
-                transaction.Commit();
             }
-
             Version = userVersion(null);
         }
+
+        /// <summary>
+        /// Statements that would end or nest the migration's transaction. Not END: trigger bodies legitimately end with it
+        /// (END used as COMMIT is caught by the autocommit check instead).
+        /// </summary>
+        private static readonly System.Text.RegularExpressions.Regex transaction_control = new System.Text.RegularExpressions.Regex(
+            @"(^|;)\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        private bool inAutocommit => SQLitePCL.raw.sqlite3_get_autocommit(connection.Handle) != 0;
 
         private int userVersion(SqliteTransaction? transaction)
         {
@@ -236,13 +284,6 @@ namespace Offbeat.Game.Store
             return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
 
-        private void run(SqliteTransaction transaction, string sql)
-        {
-            using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = sql;
-            command.ExecuteNonQuery();
-        }
 
         private void execute(string sql)
         {
@@ -258,10 +299,10 @@ namespace Offbeat.Game.Store
             return command.ExecuteScalar();
         }
 
-        private static void deleteIfExists(string path)
+        private static void moveIfExists(string from, string to)
         {
-            if (File.Exists(path))
-                File.Delete(path);
+            if (File.Exists(from))
+                File.Move(from, to);
         }
     }
 }

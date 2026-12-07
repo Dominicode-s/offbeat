@@ -190,7 +190,30 @@ namespace Offbeat.Game.Tests.Store
         public void TestMigrationWithItsOwnCommitIsRejected()
         {
             string[] bad = { "CREATE TABLE a (x INTEGER) STRICT; COMMIT; CREATE TABLE b (y INTEGER) STRICT;" };
-            Assert.Throws(Is.InstanceOf<Exception>(), () => LocalDatabase.Open(path, bad).Dispose());
+            var e = Assert.Throws<InvalidOperationException>(() => LocalDatabase.Open(path, bad).Dispose());
+            Assert.That(e!.Message, Does.Contain("transaction control"));
+
+            using var db = LocalDatabase.Open(path, Array.Empty<string>());
+            Assert.That(db.Version, Is.Zero);
+            Assert.That(tableExists(db, "a"), Is.False, "nothing ran");
+        }
+
+        [Test]
+        public void TestTriggersAreAllowed()
+        {
+            string[] v1 = { "CREATE TABLE a (x INTEGER) STRICT; CREATE TABLE log (x INTEGER) STRICT; CREATE TRIGGER t AFTER INSERT ON a BEGIN INSERT INTO log VALUES (new.x); END;" };
+
+            using var db = LocalDatabase.Open(path, v1);
+            exec(db, "INSERT INTO a VALUES (5);");
+            Assert.That(count(db, "log"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TestMigrationEndingTheTransactionKeepsTheRealError()
+        {
+            string[] bad = { "CREATE TABLE a (x INTEGER) STRICT; END;" };
+            var e = Assert.Throws<InvalidOperationException>(() => LocalDatabase.Open(path, bad).Dispose());
+            Assert.That(e!.Message, Does.Contain("ended the transaction"), "not hidden by a failed rollback");
         }
 
         [Test]
