@@ -72,6 +72,7 @@ namespace Offbeat.Game.Store
                 wrong_keys       INTEGER NOT NULL,
                 stray_taps       INTEGER NOT NULL,
                 top_set_ur       REAL NOT NULL,
+                keyed_accuracy   REAL NOT NULL,
                 client_version   TEXT NOT NULL,
                 log              BLOB NOT NULL
             ) STRICT;

@@ -18,8 +18,8 @@ namespace Offbeat.Core.Tests.Drills
             var windows = new HitWindows(od);
             var sets = new List<DrillSetRun>();
 
-            int setCount = spec is BpmLadderDrill ? 3 : 1;
-            for (int set = 0; set < setCount; set++)
+            // As the player plays it: a ladder carries on only while a set meets the bar.
+            for (int set = 0; ; set++)
             {
                 var chart = spec is BpmLadderDrill ladder ? ladder.GenerateSet(set) : spec.Generate();
                 var judge = new DrillJudge(chart, windows);
@@ -37,6 +37,9 @@ namespace Offbeat.Core.Tests.Drills
 
                 judge.Finish();
                 sets.Add(new DrillSetRun(set, chart, judge));
+
+                if (spec is not BpmLadderDrill l || !DrillRun.LadderContinues(l, set, judge.Stats))
+                    break;
             }
 
             return new DrillRun(spec, od, sets, true);
@@ -113,6 +116,20 @@ namespace Offbeat.Core.Tests.Drills
         }
 
         [Test]
+        public void TestLadderRulesAreEnforced()
+        {
+            var ladder = new BpmLadderDrill { StartBpm = 150, StepBpm = 10, NotesPerSet = 16, MaxUnstableRate = 100, MaxSets = 4 };
+            DrillLogSet perfect(int set) => new DrillLogSet(set, ladder.GenerateSet(set).Notes.Select(n => new DrillTap(n.TimeNanos, TapKey.Primary)).ToArray());
+            var empty = Array.Empty<DrillTap>();
+
+            Assert.That(DrillLog.Rescore(ladder, 8, new[] { perfect(0), perfect(1), new DrillLogSet(2, empty) }, true).Sets, Has.Count.EqualTo(3));
+            Assert.Throws<FormatException>(() => DrillLog.Rescore(ladder, 8, new[] { new DrillLogSet(0, empty), perfect(1) }, true), "carried on after a failed set");
+            Assert.Throws<FormatException>(() => DrillLog.Rescore(ladder, 8, new[] { perfect(0), perfect(1) }, true), "finished on a set that would carry on");
+            Assert.That(DrillLog.Rescore(ladder, 8, new[] { perfect(0), perfect(1) }, false).Sets, Has.Count.EqualTo(2), "stopped in the pause: fine");
+            Assert.That(DrillLog.Rescore(ladder, 8, Enumerable.Range(0, 4).Select(perfect).ToArray(), true).Sets, Has.Count.EqualTo(4), "ran out of sets");
+        }
+
+        [Test]
         public void TestSpeedTestLimitsAreEnforced()
         {
             var timed = new SpeedTestDrill { Seconds = 1 };
@@ -123,6 +140,8 @@ namespace Offbeat.Core.Tests.Drills
             Assert.Throws<FormatException>(() => DrillLog.Rescore(timed, 8, new[] { taps(0, 500, 1001) }, true), "past the limit");
             Assert.Throws<FormatException>(() => DrillLog.Rescore(timed, 8, new[] { taps(5, 500) }, true), "starts at the first tap");
             Assert.Throws<FormatException>(() => DrillLog.Rescore(counted, 8, new[] { taps(0, 1, 2) }, true), "past the target");
+            Assert.Throws<FormatException>(() => DrillLog.Rescore(counted, 8, new[] { taps(0) }, true), "finished short of the target");
+            Assert.DoesNotThrow(() => DrillLog.Rescore(counted, 8, new[] { taps(0) }, false), "stopped short: fine");
         }
     }
 }

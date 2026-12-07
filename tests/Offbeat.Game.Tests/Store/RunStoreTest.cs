@@ -84,6 +84,16 @@ namespace Offbeat.Game.Tests.Store
         }
 
         [Test]
+        public void TestBestAtTheTime()
+        {
+            var first = runs.Save(Played(stream(), errorMs: 30), null);
+            var second = runs.Save(Played(stream(), errorMs: 5), null);
+            runs.Save(Played(stream(), errorMs: 0), null); // later and better
+
+            Assert.That(runs.PersonalBest(stream(), 8, before: second.Id)!.Id, Is.EqualTo(first.Id), "what the second run had to beat");
+        }
+
+        [Test]
         public void TestTiesKeepTheEarlierBest()
         {
             var first = runs.Save(Played(stream()), null);

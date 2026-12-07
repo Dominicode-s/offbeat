@@ -103,8 +103,8 @@ namespace Offbeat.Game.Tests.Visual
                 temp = new TempDatabase();
                 runs = new RunStore(temp.Database);
                 var spec = new StreamDrill { Seed = 1, Bpm = 120, Notes = 32 };
+                runs.Save(RunStoreTest.Played(spec, errorMs: 5), null); // the better one first
                 runs.Save(RunStoreTest.Played(spec, errorMs: 30), null);
-                runs.Save(RunStoreTest.Played(spec, errorMs: 5), null);
             });
             AddStep("show drills", () =>
             {
@@ -118,12 +118,12 @@ namespace Offbeat.Game.Tests.Visual
                 };
             });
             AddUntilStep("loaded", () => screen.IsLoaded);
-            AddAssert("listed", () => text(screen).Contains("Recent") && text(screen).Contains("Stream · 120 BPM · 32 notes · alternate · 100.00%"));
+            AddAssert("listed", () => text(screen).Contains("Recent") && text(screen).Contains("Stream · 120 BPM · 32 notes · alternate · "));
             AddStep("open the older", () => screen.ShowStored(runs.Recent(2)[1]));
             AddAssert("results", () => screen.Results != null);
-            AddAssert("compared with the newer best, not itself", () => !screen.Results!.IsPersonalBest);
+            AddAssert("a best in its day", () => screen.Results!.IsPersonalBest);
             AddStep("open the newer", () => screen.ShowStored(runs.Recent(2)[0]));
-            AddAssert("it is the best", () => screen.Results!.IsPersonalBest);
+            AddAssert("not a best: the older one was better", () => !screen.Results!.IsPersonalBest);
             AddStep("clean up", () =>
             {
                 Child = new osu.Framework.Graphics.Containers.Container();

@@ -22,7 +22,7 @@ namespace Offbeat.Game.Store
     public sealed class RunStore
     {
         private const string columns = "id, created_at, spec, od, completed, accuracy, unstable_rate, mean_error_ms, max_combo, great, ok, meh, miss, "
-                                       + "taps, taps_per_second, top_bpm, profile_id, wrong_keys, stray_taps, top_set_ur";
+                                       + "taps, taps_per_second, top_bpm, profile_id, wrong_keys, stray_taps, top_set_ur, keyed_accuracy";
 
         private static readonly string client_version =
             typeof(RunStore).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
@@ -66,9 +66,9 @@ namespace Offbeat.Game.Store
                 command.CommandText = """
                     INSERT INTO drill_runs (profile_id, created_at, drill_key, spec, od, completed, accuracy, unstable_rate, mean_error_ms,
                                             max_combo, great, ok, meh, miss, taps, taps_per_second, top_bpm, wrong_keys, stray_taps, top_set_ur,
-                                            client_version, log)
+                                            keyed_accuracy, client_version, log)
                     VALUES ($profile, $at, $key, $spec, $od, $completed, $accuracy, $ur, $mean, $combo, $great, $ok, $meh, $miss, $taps,
-                            $tps, $top, $wrong, $stray, $topUr, $version, $log)
+                            $tps, $top, $wrong, $stray, $topUr, $keyed, $version, $log)
                     RETURNING id
                     """;
                 command.Parameters.AddWithValue("$profile", (object?)profile?.Id ?? DBNull.Value);
@@ -91,6 +91,7 @@ namespace Offbeat.Game.Store
                 command.Parameters.AddWithValue("$wrong", summary.WrongKeys);
                 command.Parameters.AddWithValue("$stray", summary.StrayTaps);
                 command.Parameters.AddWithValue("$topUr", summary.TopSetUnstableRate);
+                command.Parameters.AddWithValue("$keyed", summary.KeyedAccuracy);
                 command.Parameters.AddWithValue("$version", client_version);
                 command.Parameters.AddWithValue("$log", log);
                 return (long)command.ExecuteScalar()!;
@@ -180,11 +181,11 @@ namespace Offbeat.Game.Store
 
                 var summary = new DrillSummary(r.GetDouble(5), r.GetDouble(6), r.GetDouble(7), r.GetInt32(8), r.GetInt32(9), r.GetInt32(10),
                     r.GetInt32(11), r.GetInt32(12), r.GetInt32(13), r.GetDouble(14), r.GetDouble(15), r.GetInt32(4) != 0,
-                    r.GetInt32(17), r.GetInt32(18), r.GetDouble(19));
+                    r.GetInt32(17), r.GetInt32(18), r.GetDouble(19), r.GetDouble(20));
 
                 // A number that isn't (damage, or a future bug) would never lose a comparison: leave the row out.
                 if (!double.IsFinite(summary.Accuracy) || !double.IsFinite(summary.UnstableRate) || !double.IsFinite(summary.MeanErrorMs)
-                    || !double.IsFinite(summary.TapsPerSecond) || !double.IsFinite(summary.TopBpm) || !double.IsFinite(summary.TopSetUnstableRate))
+                    || !double.IsFinite(summary.TapsPerSecond) || !double.IsFinite(summary.TopBpm) || !double.IsFinite(summary.TopSetUnstableRate) || !double.IsFinite(summary.KeyedAccuracy))
                     continue;
                 runs.Add(new StoredRun(r.GetInt64(0), DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(1)), spec, r.GetDouble(3), summary,
                     r.IsDBNull(16) ? null : r.GetInt64(16)));
