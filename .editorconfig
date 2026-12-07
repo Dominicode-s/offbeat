@@ -207,3 +207,7 @@ dotnet_diagnostic.CA1707.severity = none
 [*.cs]
 # Explicit backing fields are clearer than C# 14 'field' auto-properties when the getter computes something.
 dotnet_diagnostic.IDE0032.severity = none
+
+[tests/**.cs]
+# Inline arrays in assertions are clearer than static fields, and performance doesn't matter in tests.
+dotnet_diagnostic.CA1861.severity = none
