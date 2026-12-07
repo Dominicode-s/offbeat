@@ -3,7 +3,13 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>Offbeat</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Source-generated P/Invoke (LibraryImport) for Raw Input. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Offbeat.Desktop.Tests" />
+  </ItemGroup>
 
   <PropertyGroup Label="Publish" Condition="'$(RuntimeIdentifier)' != ''">
     <!-- One exe, no .NET install needed. Not trimmed: osu-framework relies on reflection. -->
