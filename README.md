@@ -8,19 +8,39 @@ Offbeat is an independent project. It is not affiliated with or endorsed by osu!
 
 ## Building
 
-Requires Go (see `go.mod` for the version). No C compiler is needed.
+Requires the .NET 10 SDK (see `global.json`). Windows is the supported platform.
 
 ```sh
-go build -o offbeat.exe ./cmd/offbeat
-go test ./...
+dotnet build Offbeat.slnx
+dotnet test Offbeat.slnx
+dotnet run --project src/Offbeat.Desktop
 ```
 
-The Windows build can be cross-compiled from any OS:
+Visual tests open in the osu-framework test browser:
 
 ```sh
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o offbeat.exe ./cmd/offbeat
+dotnet run --project tests/Offbeat.Game.Tests
 ```
+
+A release build is one self-contained exe:
+
+```sh
+dotnet publish src/Offbeat.Desktop -c Release -r win-x64 -o dist
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/Offbeat.Game` | The game: screens, UI, drills |
+| `src/Offbeat.Desktop` | Windows entry point and platform code |
+| `src/Offbeat.Resources` | Embedded fonts, sounds and textures |
+| `tests/Offbeat.Game.Tests` | Visual and NUnit tests |
+
+## License
+
+[MIT](LICENSE). Offbeat is built on [osu-framework](https://github.com/ppy/osu-framework) (MIT). Audio uses [BASS](https://www.un4seen.com/), which is free for non-commercial use only; Offbeat is free and must stay that way unless a BASS licence is bought.
 
 ## Contributing
 
-Work is tracked in [issues](https://github.com/Dominicode-s/offbeat/issues), grouped by milestone. Branches are named `<type>/<issue>-<slug>`, for example `feat/3-raw-input`, where type is one of `feat`, `fix`, `chore` or `docs`.
+Work is tracked in [issues](https://github.com/Dominicode-s/offbeat/issues), grouped by milestone. Branches are named `<type>/<issue>-<slug>`, for example `feat/3-raw-input`, where type is one of `feat`, `fix`, `chore` or `docs`. Code style is enforced by `.editorconfig`; run `dotnet format Offbeat.slnx` before committing.
