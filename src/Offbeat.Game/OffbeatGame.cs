@@ -1,5 +1,6 @@
 using System.Linq;
 using Offbeat.Core.Input;
+using Offbeat.Game.Input;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Input.Handlers.Mouse;
@@ -10,7 +11,7 @@ namespace Offbeat.Game
 {
     public partial class OffbeatGame : OffbeatGameBase
     {
-        private readonly ITimedInputSource timedInput;
+        private readonly TimedInputPump timedInput;
         private ScreenStack screenStack = null!;
         private DependencyContainer dependencies = null!;
 
@@ -21,13 +22,13 @@ namespace Offbeat.Game
 
         public OffbeatGame(ITimedInputSource timedInput)
         {
-            this.timedInput = timedInput;
+            this.timedInput = new TimedInputPump(timedInput);
         }
 
         protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent)
         {
             dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
-            dependencies.CacheAs(timedInput);
+            dependencies.Cache(timedInput);
             return dependencies;
         }
 
@@ -41,6 +42,7 @@ namespace Offbeat.Game
                 mouse.UseRelativeMode.Value = false;
 
             Child = screenStack = new ScreenStack { RelativeSizeAxes = Axes.Both };
+            Add(timedInput);
         }
 
         protected override void LoadComplete()

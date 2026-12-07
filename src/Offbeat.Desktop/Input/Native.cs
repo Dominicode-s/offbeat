@@ -108,6 +108,10 @@ namespace Offbeat.Desktop.Input
         [LibraryImport("user32.dll")]
         public static partial nint GetForegroundWindow();
 
+        /// <summary>Physical key or mouse button state (mouse buttons are physical, regardless of a left/right swap).</summary>
+        [LibraryImport("user32.dll")]
+        public static partial short GetAsyncKeyState(int vk);
+
         [LibraryImport("user32.dll")]
         public static partial uint GetWindowThreadProcessId(nint hwnd, out uint processId);
 

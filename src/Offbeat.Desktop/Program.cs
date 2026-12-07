@@ -1,4 +1,5 @@
 using System;
+using System.Runtime;
 using Offbeat.Core.Input;
 using Offbeat.Desktop.Input;
 using Offbeat.Game;
@@ -17,6 +18,10 @@ namespace Offbeat.Desktop
             // set at normal priority, so this keeps SDL on ordinary key messages. Must run before SDL loads.
             Environment.SetEnvironmentVariable("SDL_WINDOWS_RAW_KEYBOARD", "0");
 
+            // Input timestamps are taken in managed code, so a blocking garbage collection can delay them.
+            // Avoid blocking gen2 collections where possible.
+            GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
+
             // FriendlyGameName is the window title and SDL's app name (shown by Windows in places such as
             // the volume mixer). Without it the framework uses its own name.
             using GameHost host = Host.GetSuitableDesktopHost(@"Offbeat", new HostOptions { FriendlyGameName = "Offbeat" });
@@ -26,7 +31,7 @@ namespace Offbeat.Desktop
             host.Run(game);
 
             if (listener != null && OperatingSystem.IsWindows())
-                Logger.Log($"Precise input on exit: {listener.Stats}");
+                Logger.Log($"Precise input on exit: {listener.Stats}; GC latency mode {GCSettings.LatencyMode}");
         }
 
         private static RawInputListener? startInput()
@@ -38,7 +43,7 @@ namespace Offbeat.Desktop
             {
                 return RawInputListener.Start(new RawInputOptions { Log = message => Logger.Log(message, level: LogLevel.Important) });
             }
-            catch (InvalidOperationException e)
+            catch (Exception e) when (e is InvalidOperationException or PlatformNotSupportedException)
             {
                 // The app still works on framework input; timing-critical features will report it.
                 Logger.Error(e, "Precise input is unavailable.");

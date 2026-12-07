@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Offbeat.Core.Input
@@ -11,7 +12,9 @@ namespace Offbeat.Core.Input
     /// </remarks>
     public sealed class KeyRepeatFilter
     {
-        private readonly HashSet<(nint Device, int Key)> held = new HashSet<(nint, int)>();
+        // Identity → virtual key, for reconciling with the physical key state.
+        private readonly Dictionary<(nint Device, int Key), ushort> held = new Dictionary<(nint, int), ushort>();
+        private readonly List<(nint, int)> stale = new List<(nint, int)>();
 
         /// <returns>False if <paramref name="e"/> is an auto-repeat of a key that is already down.</returns>
         public bool ShouldPass(in TimedInputEvent e)
@@ -19,17 +22,37 @@ namespace Offbeat.Core.Input
             if (!e.IsKey)
                 return true;
 
-            // Scan codes identify physical keys; fall back to the virtual key if a device reports none.
-            var key = (e.Device, e.ScanCode != 0 ? e.ScanCode : 0x10000 | e.Code);
-
             if (e.Kind == InputKind.KeyDown)
-                return held.Add(key);
+                return held.TryAdd(e.Identity, e.VirtualKey);
 
-            held.Remove(key);
+            held.Remove(e.Identity);
             return true;
         }
 
-        /// <summary>Forgets held keys, e.g. after input was interrupted and releases may have been missed.</summary>
+        /// <summary>
+        /// Forgets keys whose release was lost: they're held according to this filter but
+        /// <paramref name="isPhysicallyDown"/> says their virtual key is up. Otherwise the next real press of such
+        /// a key would be mistaken for an auto-repeat.
+        /// </summary>
+        /// <returns>How many keys were forgotten.</returns>
+        public int ForgetReleased(Func<ushort, bool> isPhysicallyDown)
+        {
+            ArgumentNullException.ThrowIfNull(isPhysicallyDown);
+            stale.Clear();
+
+            foreach (var (identity, vk) in held)
+            {
+                if (!isPhysicallyDown(vk))
+                    stale.Add(identity);
+            }
+
+            foreach (var identity in stale)
+                held.Remove(identity);
+
+            return stale.Count;
+        }
+
+        /// <summary>Forgets all held keys.</summary>
         public void Reset() => held.Clear();
     }
 }

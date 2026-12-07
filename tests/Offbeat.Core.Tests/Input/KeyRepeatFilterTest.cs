@@ -70,6 +70,21 @@ namespace Offbeat.Core.Tests.Input
         }
 
         [Test]
+        public void TestForgetReleasedUnsticksLostReleases()
+        {
+            // Z held, then released on the lock screen: Raw Input never sees the release.
+            var filter = new KeyRepeatFilter();
+            filter.ShouldPass(key(InputKind.KeyDown, vk_z, sc_z));
+            filter.ShouldPass(key(InputKind.KeyDown, vk_x, sc_x));
+
+            // X is still physically held, Z isn't.
+            Assert.That(filter.ForgetReleased(vk => vk == vk_x), Is.EqualTo(1));
+
+            Assert.That(filter.ShouldPass(key(InputKind.KeyDown, vk_z, sc_z)), Is.True, "next real Z press isn't swallowed as a repeat");
+            Assert.That(filter.ShouldPass(key(InputKind.KeyDown, vk_x, sc_x)), Is.False, "X is still held");
+        }
+
+        [Test]
         public void TestResetForgetsHeldKeys()
         {
             var filter = new KeyRepeatFilter();
