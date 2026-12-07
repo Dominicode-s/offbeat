@@ -28,7 +28,13 @@ namespace Offbeat.Core.Timing
             steps = Math.Max(steps, 1);
             callCostReads = Math.Max(callCostReads, 1);
 
-            // Pass 1: call cost. Nothing but the reads inside the timed region.
+            // Warm up so tiered JIT has optimised the clock path; the first cold run otherwise
+            // reports about twice the real cost.
+            for (int i = 0; i < 50_000; i++)
+                nowNanos();
+
+            // Pass 1: call cost. Nothing but the reads inside the timed region
+            // (each read includes one delegate call, about 1-2 ns).
             long start = Stopwatch.GetTimestamp();
             for (int i = 0; i < callCostReads; i++)
                 nowNanos();
@@ -68,7 +74,9 @@ namespace Offbeat.Core.Timing
 
             long[] sorted = diffs.ToArray();
             Array.Sort(sorted);
-            return new ClockStats(0, sorted[0], sorted[sorted.Length / 2], callCostNanos, sorted.Length);
+            int mid = sorted.Length / 2;
+            long median = sorted.Length % 2 == 1 ? sorted[mid] : sorted[mid - 1] + (sorted[mid] - sorted[mid - 1]) / 2;
+            return new ClockStats(0, sorted[0], median, callCostNanos, sorted.Length);
         }
     }
 }

@@ -17,12 +17,19 @@ namespace Offbeat.Core.Tests.Timing
             Assert.Multiple(() =>
             {
                 Assert.That(stats.MinStepNanos, Is.EqualTo(100));
-                // Sorted 100, 100, 200, 300 → index 2.
-                Assert.That(stats.MedianStepNanos, Is.EqualTo(200));
+                // Sorted 100, 100, 200, 300 → mean of the middle two.
+                Assert.That(stats.MedianStepNanos, Is.EqualTo(150));
                 Assert.That(stats.CallCostNanos, Is.EqualTo(42.5));
                 Assert.That(stats.Steps, Is.EqualTo(4));
                 Assert.That(diffs, Is.EqualTo(new long[] { 100, 300, 100, 200 }), "input must not be reordered");
             });
+        }
+
+        [Test]
+        public void TestSummariseOddCount()
+        {
+            var stats = ClockStats.Summarise(new long[] { 300, 100, 200 }, 0);
+            Assert.That(stats.MedianStepNanos, Is.EqualTo(200));
         }
 
         [Test]

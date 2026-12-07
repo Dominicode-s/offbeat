@@ -9,8 +9,11 @@ namespace Offbeat.Core.Timing
     /// <remarks>
     /// Every timestamp in the app (key presses, beat positions, audio callbacks) comes from
     /// <see cref="Now"/>, so they can be compared directly. It is backed by
-    /// <see cref="Stopwatch.GetTimestamp"/>, which on Windows is QueryPerformanceCounter (QPC):
-    /// the same counter Raw Input processing and WASAPI audio clocks are expressed in.
+    /// <see cref="Stopwatch.GetTimestamp"/>, which on Windows is QueryPerformanceCounter (QPC),
+    /// the counter WASAPI audio positions are also expressed in.
+    /// Raw Input carries no QPC timestamp (<c>GetMessageTime</c> is a coarse millisecond tick count
+    /// and must not be converted with this class): stamp input with <see cref="Now"/> the moment the
+    /// message is received.
     /// The zero point is arbitrary (system boot on Windows); only differences are meaningful.
     /// </remarks>
     public static class Clock
