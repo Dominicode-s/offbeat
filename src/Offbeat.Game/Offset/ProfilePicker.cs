@@ -22,7 +22,7 @@ namespace Offbeat.Game.Offset
 
         private Container choices = null!;
         private FillFlowContainer creating = null!;
-        private ProfileNameBox nameBox = null!;
+        private OffbeatTextBox nameBox = null!;
         private SpriteText error = null!;
         private OffbeatButton newProfile = null!;
 
@@ -62,7 +62,7 @@ namespace Offbeat.Game.Offset
                         Alpha = 0,
                         Children = new Drawable[]
                         {
-                            nameBox = new ProfileNameBox { Width = 280, Height = 36, PlaceholderText = "e.g. Desk keyboard + headphones" },
+                            nameBox = new OffbeatTextBox { Width = 280, Height = 36, PlaceholderText = "e.g. Desk keyboard + headphones" },
                             new OffbeatButton("Save", create),
                             new OffbeatButton("Cancel", hideCreate),
                         },
@@ -170,37 +170,6 @@ namespace Offbeat.Game.Offset
                 Logger.Error(e, "Couldn't create a profile.");
                 error.Text = "Couldn't save the new profile.";
             }
-        }
-
-        /// <summary>A plain text box in the house style: surface fill, hairline border, sans text.</summary>
-        private partial class ProfileNameBox : BasicTextBox
-        {
-            public ProfileNameBox()
-            {
-                BackgroundUnfocused = OffbeatColours.SURFACE;
-                BackgroundFocused = OffbeatColours.SURFACE;
-                BackgroundCommit = OffbeatColours.SURFACE;
-                Masking = true;
-                BorderThickness = 1;
-                BorderColour = OffbeatColours.RULE;
-                CornerRadius = 2;
-            }
-
-            protected override SpriteText CreatePlaceholder() => new SpriteText
-            {
-                Font = OffbeatFont.Sans(OffbeatFont.BODY),
-                Colour = OffbeatColours.MUTED,
-                Anchor = Anchor.CentreLeft,
-                Origin = Anchor.CentreLeft,
-                X = 8,
-            };
-
-            protected override Drawable GetDrawableCharacter(char c) => new SpriteText
-            {
-                Text = c.ToString(),
-                Font = OffbeatFont.Sans(OffbeatFont.BODY),
-                Colour = OffbeatColours.PAPER,
-            };
         }
     }
 }

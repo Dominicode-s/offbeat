@@ -12,18 +12,23 @@ namespace Offbeat.Game.Drills
         private readonly TryGetOrigin tryGetOrigin;
         private long lastTap = long.MinValue;
         private long? lastOrigin;
+        private readonly long offsetNanos;
 
         internal delegate bool TryGetOrigin(out long origin);
 
-        public DrillClock(Metronome metronome)
+        /// <param name="metronome">The metronome whose clock the chart follows.</param>
+        /// <param name="offsetNanos">The player's audio offset: chart time runs this much behind the sound card, as they hear it.</param>
+        public DrillClock(Metronome metronome, long offsetNanos = 0)
         {
             ArgumentNullException.ThrowIfNull(metronome);
+            this.offsetNanos = offsetNanos;
             tryGetOrigin = (out long origin) => metronome.TryGetBeatTime(DrillPlayer.COUNT_IN_BEATS, out origin);
         }
 
         /// <summary>For tests: the origin from somewhere other than a metronome.</summary>
-        internal DrillClock(TryGetOrigin tryGetOrigin)
+        internal DrillClock(TryGetOrigin tryGetOrigin, long offsetNanos = 0)
         {
+            this.offsetNanos = offsetNanos;
             this.tryGetOrigin = tryGetOrigin ?? throw new ArgumentNullException(nameof(tryGetOrigin));
         }
 
@@ -38,7 +43,7 @@ namespace Offbeat.Game.Drills
             if (tryGetOrigin(out long origin))
                 lastOrigin = origin;
 
-            chartTime = lastOrigin is long o ? time - o : 0;
+            chartTime = lastOrigin is long o ? time - o - offsetNanos : 0;
             return lastOrigin != null;
         }
 

@@ -35,7 +35,7 @@ namespace Offbeat.Game.Store
         }
 
         /// <summary>Whether runs can be stored (false on an old, unmigrated stand-in database).</summary>
-        public bool IsAvailable => database.Version >= 3;
+        public bool IsAvailable => database.Version >= 4;
 
         /// <summary>Whether what's stored only lasts this session.</summary>
         public bool IsTemporary => database.IsTemporary;
@@ -66,9 +66,9 @@ namespace Offbeat.Game.Store
                 command.CommandText = """
                     INSERT INTO drill_runs (profile_id, created_at, drill_key, spec, od, completed, accuracy, unstable_rate, mean_error_ms,
                                             max_combo, great, ok, meh, miss, taps, taps_per_second, top_bpm, wrong_keys, stray_taps, top_set_ur,
-                                            keyed_accuracy, client_version, log)
+                                            keyed_accuracy, offset_ns, client_version, log)
                     VALUES ($profile, $at, $key, $spec, $od, $completed, $accuracy, $ur, $mean, $combo, $great, $ok, $meh, $miss, $taps,
-                            $tps, $top, $wrong, $stray, $topUr, $keyed, $version, $log)
+                            $tps, $top, $wrong, $stray, $topUr, $keyed, $offset, $version, $log)
                     RETURNING id
                     """;
                 command.Parameters.AddWithValue("$profile", (object?)profile?.Id ?? DBNull.Value);
@@ -92,6 +92,7 @@ namespace Offbeat.Game.Store
                 command.Parameters.AddWithValue("$stray", summary.StrayTaps);
                 command.Parameters.AddWithValue("$topUr", summary.TopSetUnstableRate);
                 command.Parameters.AddWithValue("$keyed", summary.KeyedAccuracy);
+                command.Parameters.AddWithValue("$offset", run.OffsetNanos);
                 command.Parameters.AddWithValue("$version", client_version);
                 command.Parameters.AddWithValue("$log", log);
                 return (long)command.ExecuteScalar()!;
@@ -144,19 +145,21 @@ namespace Offbeat.Game.Store
             if (!IsAvailable)
                 return null;
 
-            var (specJson, od, completed, log) = database.Use(c =>
+            var (specJson, od, completed, log, offset) = database.Use(c =>
             {
                 using var command = c.CreateCommand();
-                command.CommandText = "SELECT spec, od, completed, log FROM drill_runs WHERE id = $id";
+                command.CommandText = "SELECT spec, od, completed, log, offset_ns FROM drill_runs WHERE id = $id";
                 command.Parameters.AddWithValue("$id", id);
                 using var r = command.ExecuteReader();
-                return r.Read() ? (Spec: r.GetString(0), Od: r.GetDouble(1), Completed: r.GetInt32(2) != 0, Log: (byte[])r.GetValue(3)) : default;
+                return r.Read()
+                    ? (Spec: r.GetString(0), Od: r.GetDouble(1), Completed: r.GetInt32(2) != 0, Log: (byte[])r.GetValue(3), Offset: r.GetInt64(4))
+                    : default;
             });
 
             if (specJson == null)
                 return null;
 
-            return DrillLog.Rescore(DrillJson.Deserialize(specJson), od, DrillLog.Read(log), completed);
+            return DrillLog.Rescore(DrillJson.Deserialize(specJson), od, DrillLog.Read(log), completed) with { OffsetNanos = offset };
         }
 
         private List<StoredRun> query(string where, Action<SqliteCommand> bind) => database.Use(c =>

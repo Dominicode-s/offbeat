@@ -82,11 +82,8 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("describes the stream", () => text(screen).Contains("Stream · 180 BPM · 128 notes · alternate"));
             AddAssert("explains the keys", () => text(screen).Contains("Tap with Z X or the mouse buttons."));
 
-            for (int i = 0; i < 9; i++)
-            {
-                int index = i;
-                AddAssert($"drill {index} refused", () => screen.StartDrill(index)?.Contains("Precise input") == true);
-            }
+            foreach (var type in DrillCatalogue.TYPES)
+                AddAssert($"{type.Name} refused", () => screen.StartDrill(type.Default)?.Contains("Precise input") == true);
 
             AddAssert("still on setup", () => screen.Player == null && text(screen).Contains("| Start |"));
         }

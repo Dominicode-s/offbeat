@@ -19,7 +19,8 @@ namespace Offbeat.Game.Drills
     /// <param name="Metronome">Clicks on every beat (the count-in always clicks).</param>
     /// <param name="HitSounds">A sound on every tap.</param>
     /// <param name="Keys">The tapping keys.</param>
-    public sealed record DrillSettings(double OverallDifficulty, bool Metronome, bool HitSounds, DrillKeys Keys)
+    /// <param name="OffsetNanos">The player's audio offset to judge with (their offset test's mean hit error); 0 for none.</param>
+    public sealed record DrillSettings(double OverallDifficulty, bool Metronome, bool HitSounds, DrillKeys Keys, long OffsetNanos = 0)
     {
         public static readonly DrillSettings DEFAULT = new DrillSettings(8, true, true, DrillKeys.DEFAULT);
     }
@@ -164,7 +165,7 @@ namespace Offbeat.Game.Drills
             set = index;
             chart = Spec is BpmLadderDrill ladder ? ladder.GenerateSet(index) : Spec.Generate();
             judge = new DrillJudge(chart, windows);
-            clock = new DrillClock(metronome!);
+            clock = new DrillClock(metronome!, Settings.OffsetNanos);
             lastTapTime = long.MinValue;
             lane.Reset();
             errorBar.Clear();
@@ -349,7 +350,7 @@ namespace Offbeat.Game.Drills
             playing = false;
             metronome?.Stop();
             metronome?.BeatVolume = 1;
-            Run = new DrillRun(Spec, Settings.OverallDifficulty, sets.ToArray(), completed);
+            Run = new DrillRun(Spec, Settings.OverallDifficulty, sets.ToArray(), completed, IsSpeedTest ? 0 : Settings.OffsetNanos);
             Finished?.Invoke(Run);
         }
 
