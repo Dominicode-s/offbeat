@@ -70,6 +70,31 @@ Windows Credential Manager. Starting sign-ins is limited to 10 a minute per addr
 | `GET /v1/me` | The signed-in player (`Authorization: Bearer {token}`). |
 | `POST /v1/auth/logout` | Ends the session. |
 
+## Moderation
+
+Runs the plausibility checks question are kept as "flagged": off the leaderboards until someone looks. There's no admin
+login to attack; moderation is a command line on the server itself:
+
+```
+docker compose -f deploy/compose.yaml exec server dotnet Offbeat.Server.dll admin <command>
+```
+
+| Command | |
+|---|---|
+| `flagged [limit]` | Runs waiting for review, oldest first. |
+| `run <run id>` | One run in full, including how many others sent the same log. |
+| `approve <run id> [note]` | Show a flagged run on the leaderboards. |
+| `hide <run id> [note]` | Take a run off the leaderboards (it's kept). |
+| `ban <player id> [note]` / `unban …` | A ban hides the player's runs, ends their sessions and stops them signing in. |
+| `drills` | Ranked drills and challenges, with how many players each has. |
+| `rank <spec.json> <od> <title…>` | Make a ranked drill from a drill spec (as `DrillJson` writes them). |
+| `unrank <drill id> [note]` | Stop a drill taking runs; its board stays readable. |
+| `audit [limit]` | Everything above, and every automatic flag, newest first. |
+
+Every change is written to the audit log with who ran it: inside the container that's always "app", so name yourself with
+`docker compose … exec -e OFFBEAT_ADMIN=yourname server dotnet Offbeat.Server.dll admin …`. This week's challenge can't
+be unranked (it retires itself when its week ends).
+
 ## Developing
 
 Server tests that need Postgres run when `OFFBEAT_TEST_DATABASE` is a connection string to a server where the user may
