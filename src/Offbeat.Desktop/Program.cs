@@ -35,15 +35,34 @@ namespace Offbeat.Desktop
             });
 
             using RawInputListener? listener = startInput();
+            using Tray.TrayIcon? tray = startTray();
             using OffbeatGame game = new OffbeatGame(listener ?? (ITimedInputSource)NullTimedInputSource.INSTANCE)
             {
                 Credentials = OperatingSystem.IsWindows() ? new Online.WindowsCredentialStore() : new Offbeat.Game.Online.MemoryCredentialStore(),
+                Tray = tray,
                 InitialScreen = Array.Find(args, a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase))?["--screen=".Length..],
             };
             host.Run(game);
 
             if (listener != null && OperatingSystem.IsWindows())
                 Logger.Log($"Precise input on exit: {listener.Stats}; GC latency mode {GCSettings.LatencyMode}");
+        }
+
+        private static Tray.TrayIcon? startTray()
+        {
+            if (!OperatingSystem.IsWindows())
+                return null;
+
+            try
+            {
+                return Tray.TrayIcon.Start();
+            }
+            catch (InvalidOperationException e)
+            {
+                // No reminders or closing to the tray; everything else works.
+                Logger.Error(e, "The tray icon is unavailable.");
+                return null;
+            }
         }
 
         private static RawInputListener? startInput()

@@ -138,5 +138,54 @@ namespace Offbeat.Game.Tests.Visual
                     Directory.Delete(exportFolder, true);
             });
         }
+
+        [Test]
+        public void TestPracticeStreaksAndCalendar()
+        {
+            ProgressScreen screen = null!;
+            var zone = TimeZoneInfo.CreateCustomTimeZone("plus2", TimeSpan.FromHours(2), "plus2", "plus2");
+            var now = new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.FromHours(2)); // a Wednesday
+
+            AddStep("played on some days", () =>
+            {
+                temp = new TempDatabase();
+                var runs = new RunStore(temp.Database);
+                var plans = new PlanStore(temp.Database);
+
+                // Yesterday twice, the two days before, a gap, then four days in a row a week ago.
+                foreach (int daysAgo in new[] { 1, 1, 2, 3, 6, 7, 8, 9 })
+                {
+                    var run = runs.Save(RunStoreTest.Played(new StreamDrill { Bpm = 120, Notes = 16 }), null);
+                    temp.Database.Use(c =>
+                    {
+                        using var command = c.CreateCommand();
+                        command.CommandText = "UPDATE drill_runs SET created_at = $at WHERE id = $id";
+                        command.Parameters.AddWithValue("$at", now.AddDays(-daysAgo).ToUnixTimeMilliseconds());
+                        command.Parameters.AddWithValue("$id", run.Id);
+                        return command.ExecuteNonQuery();
+                    });
+                }
+
+                plans.RecordSession("starter:x", 0, 0, 0); // finished now, this week
+
+                Child = new TestDependencies((typeof(RunStore), runs), (typeof(PlanStore), plans))
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = new ScreenStack(screen = new ProgressScreen { Zone = zone, Now = () => now }) { RelativeSizeAxes = Axes.Both },
+                };
+            });
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddAssert("streak alive from yesterday", () => screen.CurrentStreak!.Value == "3 days");
+            AddAssert("longest", () => screen.LongestStreak!.Value == "4 days");
+            AddAssert("this week: Monday and Tuesday", () => screen.ThisWeek!.Value.StartsWith("2/7 days, 3 runs", StringComparison.Ordinal));
+            AddAssert("total in the calendar", () => screen.Heatmap!.Readout == "8 runs in the last 26 weeks");
+            AddStep("inspect yesterday", () => screen.Heatmap!.Inspect(new DateOnly(2026, 12, 8)));
+            AddAssert("its runs", () => screen.Heatmap!.Readout == "Tue 8 Dec 2026 · 2 runs");
+            AddStep("clean up", () =>
+            {
+                Child = new Container();
+                temp?.Dispose();
+            });
+        }
     }
 }
