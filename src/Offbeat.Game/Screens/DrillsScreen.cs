@@ -41,6 +41,15 @@ namespace Offbeat.Game.Screens
         private Presence.RichPresence? presence { get; set; }
 
         [Resolved(CanBeNull = true)]
+        private LocalDatabase? database { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private PlanStore? plans { get; set; }
+
+        /// <summary>Achievements the last run earned (for tests).</summary>
+        public IReadOnlyList<Core.Progress.Earned> LastAchievements { get; private set; } = Array.Empty<Core.Progress.Earned>();
+
+        [Resolved(CanBeNull = true)]
         private RunStore? runs { get; set; }
 
         [Resolved(CanBeNull = true)]
@@ -419,6 +428,10 @@ namespace Offbeat.Game.Screens
                     best = runs.PersonalBest(run.Spec, run.OverallDifficulty);
                     LastSaved = runs.Save(run, currentProfile());
                     saved = runs.IsTemporary ? "Kept for this session only." : "Saved.";
+
+                    LastAchievements = new Progress.AchievementTracker(database, runs, store, plans).TakeNew();
+                    if (LastAchievements.Count > 0)
+                        saved += " Achievement" + (LastAchievements.Count > 1 ? "s" : string.Empty) + ": " + string.Join(", ", LastAchievements.Select(a => a.Achievement.Title)) + ".";
                 }
                 catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
                 {

@@ -45,6 +45,13 @@ namespace Offbeat.Game.Screens
 
         private FillFlowContainer drillList = null!, drillCharts = null!;
         private Container ladderChart = null!, offsetChart = null!, practice = null!;
+        private FillFlowContainer achievements = null!;
+
+        [Resolved(CanBeNull = true)]
+        private LocalDatabase? database { get; set; }
+
+        /// <summary>The achievements as listed, "Title: earned d MMM yyyy" or "Title: description" (for tests).</summary>
+        public IReadOnlyList<string> AchievementLines { get; private set; } = Array.Empty<string>();
         private SpriteText exportMessage = null!;
 
         /// <summary>The drill whose history is shown.</summary>
@@ -106,6 +113,13 @@ namespace Offbeat.Game.Screens
                     }),
                     section("Top comfortable speed (BPM ladders)", ladderChart = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y }),
                     section("Offset", offsetChart = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y }),
+                    section("Achievements", achievements = new FillFlowContainer
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Direction = FillDirection.Full,
+                        Spacing = new osuTK.Vector2(32, 16),
+                    }),
                     section("Export", new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
@@ -132,6 +146,7 @@ namespace Offbeat.Game.Screens
             };
 
             showPractice();
+            showAchievements();
             showDrills();
             showLadders();
             showOffsets();
@@ -198,6 +213,44 @@ namespace Offbeat.Game.Screens
                 Logger.Error(e, "Couldn't export.");
                 exportMessage.Text = "Couldn't export: " + e.Message;
             }
+        }
+
+        private void showAchievements()
+        {
+            var earned = new AchievementTracker(database, runs, profiles, plans) { Zone = Zone }.Earned().ToDictionary(e => e.Achievement.Id, e => e.At);
+            var lines = new List<string>();
+            achievements.Clear();
+
+            foreach (var a in Core.Progress.Achievements.ALL)
+            {
+                bool got = earned.TryGetValue(a.Id, out var at);
+                string detail = got ? "Earned " + TimeZoneInfo.ConvertTime(at, Zone).ToString("d MMM yyyy", invariant) : a.Description;
+                lines.Add($"{a.Title}: {detail}");
+
+                achievements.Add(new FillFlowContainer
+                {
+                    Width = 260,
+                    AutoSizeAxes = Axes.Y,
+                    Direction = FillDirection.Vertical,
+                    Spacing = new osuTK.Vector2(0, 4),
+                    Children = new Drawable[]
+                    {
+                        new SpriteText { Text = a.Title, Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = got ? OffbeatColours.PAPER : OffbeatColours.MUTED },
+                        new TextFlowContainer(t =>
+                        {
+                            t.Font = OffbeatFont.Sans(OffbeatFont.LABEL);
+                            t.Colour = OffbeatColours.MUTED;
+                        })
+                        {
+                            RelativeSizeAxes = Axes.X,
+                            AutoSizeAxes = Axes.Y,
+                            Text = detail,
+                        },
+                    },
+                });
+            }
+
+            AchievementLines = lines;
         }
 
         private void showPractice()

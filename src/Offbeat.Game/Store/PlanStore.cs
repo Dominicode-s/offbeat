@@ -190,6 +190,33 @@ namespace Offbeat.Game.Store
                 ? DateTimeOffset.FromUnixTimeMilliseconds(ms)
                 : null;
 
+        /// <summary>When plans were finished: each recording of a plan's last session (restarted runs through included).</summary>
+        public IReadOnlyList<DateTimeOffset> PlansFinishedAt()
+        {
+            if (!IsAvailable)
+                return Array.Empty<DateTimeOffset>();
+
+            var lastSession = All().ToDictionary(p => p.Key, p => p.Plan.Sessions.Count - 1);
+            return database.Use(c =>
+            {
+                using var command = c.CreateCommand();
+                command.CommandText = "SELECT plan_key, session_index, completed_at FROM plan_sessions";
+                using var r = command.ExecuteReader();
+                var finished = new List<DateTimeOffset>();
+                while (r.Read())
+                {
+                    // Restarted plans' sessions are kept under "key:done(:done…)".
+                    string key = r.GetString(0);
+                    while (key.EndsWith(":done", StringComparison.Ordinal))
+                        key = key[..^":done".Length];
+                    if (lastSession.TryGetValue(key, out int last) && r.GetInt32(1) == last)
+                        finished.Add(DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)));
+                }
+
+                return finished;
+            });
+        }
+
         /// <summary>The next session to do (past the last means the plan's finished).</summary>
         public int NextSession(string key)
         {
