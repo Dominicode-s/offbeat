@@ -26,7 +26,8 @@
   </PropertyGroup>
 
   <PropertyGroup Label="Version">
-    <!-- Release builds will set -p:Version (#31). The commit is stamped automatically via SourceLink. -->
+    <!-- Tagged releases set -p:Version (.github/workflows/release.yml); 0.0.0 marks a development build, which never updates.
+         The commit is stamped automatically via SourceLink. -->
     <Version>0.0.0</Version>
     <Authors>Offbeat contributors</Authors>
     <Product>Offbeat</Product>

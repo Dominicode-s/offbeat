@@ -33,6 +33,11 @@ namespace Offbeat.Desktop
             // One Offbeat at a time (two would share the database and fight over raw input). Starting it again while
             // it runs, perhaps hidden in the tray, brings that one back instead.
             // (Named events are Windows-only in .NET, so elsewhere there's no guard.)
+            // Started by an update: the old version is still on its way out, holding the guard below. Wait for it.
+            string? afterUpdate = Array.Find(args, a => a.StartsWith(Updates.ZipInstaller.AFTER_UPDATE, StringComparison.Ordinal));
+            if (afterUpdate != null && int.TryParse(afterUpdate[Updates.ZipInstaller.AFTER_UPDATE.Length..], out int oldProcess))
+                waitForExit(oldProcess);
+
             bool first = true;
             using var instance = OperatingSystem.IsWindows() ? new Mutex(true, @"Local\Offbeat.Instance", out first) : null;
             using var showSignal = OperatingSystem.IsWindows() ? new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Offbeat.Show") : null;
@@ -56,6 +61,12 @@ namespace Offbeat.Desktop
                 PortableInstallation = Array.Exists(args, a => a.Equals("--portable", StringComparison.OrdinalIgnoreCase)),
             });
 
+            var installer = Environment.ProcessPath is string exe ? new Updates.ZipInstaller(exe, args) : null;
+
+            // The files the last update moved aside (and only those), now the old version's gone. Every start, so a restart
+            // by hand after an update still tidies up.
+            installer?.CleanUp();
+
             using RawInputListener? listener = startInput();
             using Tray.TrayIcon? tray = startTray();
             string? discordId = Environment.GetEnvironmentVariable("OFFBEAT_DISCORD_APPLICATION_ID") ?? DISCORD_APPLICATION_ID;
@@ -65,6 +76,7 @@ namespace Offbeat.Desktop
                 Credentials = OperatingSystem.IsWindows() ? new Online.WindowsCredentialStore() : new Offbeat.Game.Online.MemoryCredentialStore(),
                 Tray = tray,
                 PresenceSink = discord,
+                UpdateInstaller = installer,
                 InitialScreen = Array.Find(args, a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase))?["--screen=".Length..],
             };
             var showWait = showSignal == null ? null : ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => game.ShowWindow(), null, Timeout.Infinite, executeOnlyOnce: false);
@@ -73,6 +85,19 @@ namespace Offbeat.Desktop
 
             if (listener != null && OperatingSystem.IsWindows())
                 Logger.Log($"Precise input on exit: {listener.Stats}; GC latency mode {GCSettings.LatencyMode}");
+        }
+
+        private static void waitForExit(int processId)
+        {
+            try
+            {
+                using var old = System.Diagnostics.Process.GetProcessById(processId);
+                old.WaitForExit(TimeSpan.FromSeconds(60));
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Already gone.
+            }
         }
 
         private static Tray.TrayIcon? startTray()

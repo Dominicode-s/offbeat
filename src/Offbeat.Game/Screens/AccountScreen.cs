@@ -52,7 +52,8 @@ namespace Offbeat.Game.Screens
                         Width = 720,
                         AutoSizeAxes = Axes.Y,
                         Text = "Sign in with osu! to put your drills on the leaderboards. Everything else works without an account, "
-                               + "and nothing is sent anywhere unless you sign in.",
+                               + "and nothing about you is sent anywhere unless you sign in. (Offbeat does ask GitHub once a day whether "
+                               + "there's a new version; that can be turned off on the Home screen.)",
                     },
                     new FillFlowContainer
                     {
