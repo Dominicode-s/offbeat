@@ -68,7 +68,9 @@ namespace Offbeat.Server.Challenges
             if (now == null)
             {
                 await using var clock = new NpgsqlCommand("SELECT now()", connection);
-                now = (DateTimeOffset)(await clock.ExecuteScalarAsync(cancellation).ConfigureAwait(false))!;
+                await using var reader = await clock.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+                await reader.ReadAsync(cancellation).ConfigureAwait(false);
+                now = reader.GetFieldValue<DateTimeOffset>(0);
             }
 
             var (week, start) = WeekOf(now.Value);
