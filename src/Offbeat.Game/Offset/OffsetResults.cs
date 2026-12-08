@@ -88,7 +88,7 @@ namespace Offbeat.Game.Offset
                         Alpha = recommend ? 1 : 0,
                         Children = new Drawable[]
                         {
-                            clientLine("osu! (stable)", "Options › Audio › Universal offset", stable),
+                            clientLine("osu!(stable)", "Options › Audio › Universal offset", stable),
                             clientLine("osu!(lazer)", "Settings › Audio › Audio offset", lazer),
                         },
                     },
@@ -163,7 +163,7 @@ namespace Offbeat.Game.Offset
             {
                 yield return "This assumes osu!'s default audio: experimental WASAPI off in lazer, audio compatibility mode off in stable. "
                              + "If lazer suggests a different offset after a few plays, trust lazer and let us know.";
-                yield return "This is the universal (global) offset for all beatmaps. osu! (stable)'s per-beatmap local offset works the "
+                yield return "This is the universal (global) offset for all beatmaps. osu!(stable)'s per-beatmap local offset works the "
                              + "opposite way round; leave those at 0 unless a single map is off.";
                 yield return "Offsets change with your audio device: run the test again if you switch headphones or speakers.";
             }

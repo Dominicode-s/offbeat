@@ -21,6 +21,20 @@ namespace Offbeat.Game.Tests.Visual
         private TempDatabase? temp;
         private string exportFolder = null!;
 
+        [TestCase(new[] { 98.0, 100, 100 }, 0, 100, 97.8, 100.0)] // headroom stops at 100% accuracy
+        [TestCase(new[] { 100.0, 100, 100 }, 0, 100, 90.0, 100.0)] // all at the limit: a span below it
+        [TestCase(new[] { 3.0, 5, 4 }, 0, double.NaN, 2.8, 5.2)] // a floor that isn't reached changes nothing
+        [TestCase(new[] { 0.5, 10, 5 }, 0, double.NaN, 0.0, 10.95)] // nor goes below zero for a rate
+        public void TestChartRangeLimits(double[] values, double floor, double ceiling, double min, double max)
+        {
+            var start = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+            var chart = new ProgressChart("Accuracy", values.Select((v, i) => new ChartPoint(start.AddDays(i), v)).ToList(), v => v.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                floor: floor, ceiling: double.IsNaN(ceiling) ? null : ceiling);
+
+            Assert.That(chart.Range.Min, Is.EqualTo(min).Within(1e-9));
+            Assert.That(chart.Range.Max, Is.EqualTo(max).Within(1e-9));
+        }
+
         [Test]
         public void TestChartRangeAndReadout()
         {

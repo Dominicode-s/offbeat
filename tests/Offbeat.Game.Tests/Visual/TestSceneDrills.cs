@@ -4,6 +4,7 @@ using Offbeat.Core.Drills;
 using Offbeat.Core.Input;
 using Offbeat.Game.Audio;
 using Offbeat.Game.Drills;
+using Offbeat.Game.Graphics;
 using Offbeat.Game.Input;
 using Offbeat.Game.Screens;
 using Offbeat.Game.Store;
@@ -37,6 +38,18 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("judged notes gone", () => lane.VisibleNotes == 8); // 250 to 1125 ms
             AddStep("near the end", () => lane.Show(chart, judge, chart.DurationNanos));
             AddAssert("pool never overflows", () => lane.VisibleNotes <= 64);
+        }
+
+        [Test]
+        public void TestEmptyParagraphTakesNoRoom()
+        {
+            var paragraph = new Paragraph();
+            Assert.That(paragraph.IsPresent, Is.False, "empty: not laid out");
+            paragraph.Text = "Something to say.";
+            Assert.That(paragraph.IsPresent, Is.True);
+            Assert.That(paragraph.Text, Is.EqualTo("Something to say."));
+            paragraph.Text = string.Empty;
+            Assert.That(paragraph.IsPresent, Is.False);
         }
 
         [Test]
@@ -80,7 +93,7 @@ namespace Offbeat.Game.Tests.Visual
             });
             AddUntilStep("loaded", () => screen.IsLoaded);
             AddAssert("describes the stream", () => text(screen).Contains("Stream · 180 BPM · 128 notes · alternate"));
-            AddAssert("explains the keys", () => text(screen).Contains("Tap with Z X or the mouse buttons."));
+            AddAssert("explains the keys", () => screen.ChildrenOfType<Paragraph>().Any(p => p.Text == "Tap with Z X or the mouse buttons."));
 
             foreach (var type in DrillCatalogue.TYPES)
                 AddAssert($"{type.Name} refused", () => screen.StartDrill(type.Default)?.Contains("Precise input") == true);

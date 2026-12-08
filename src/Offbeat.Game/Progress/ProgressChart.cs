@@ -37,7 +37,9 @@ namespace Offbeat.Game.Progress
         /// <param name="title">What's measured, e.g. "Unstable rate".</param>
         /// <param name="points">Oldest first.</param>
         /// <param name="format">How to write a value.</param>
-        public ProgressChart(string title, IReadOnlyList<ChartPoint> points, Func<double, string> format)
+        /// <param name="floor">The lowest the axis may go (e.g. 0 for a rate), however much headroom it would like.</param>
+        /// <param name="ceiling">The highest the axis may go (e.g. 100 for a percentage).</param>
+        public ProgressChart(string title, IReadOnlyList<ChartPoint> points, Func<double, string> format, double? floor = null, double? ceiling = null)
         {
             this.points = points ?? throw new ArgumentNullException(nameof(points));
             this.format = format ?? throw new ArgumentNullException(nameof(format));
@@ -45,7 +47,7 @@ namespace Offbeat.Game.Progress
             RelativeSizeAxes = Axes.X;
             AutoSizeAxes = Axes.Y;
 
-            (min, max) = range(points);
+            (min, max) = range(points, floor, ceiling);
 
             InternalChild = new FillFlowContainer
             {
@@ -200,14 +202,26 @@ namespace Offbeat.Game.Progress
         };
 
         /// <summary>A little headroom above and below, and a sensible span when every value is the same.</summary>
-        private static (double, double) range(IReadOnlyList<ChartPoint> points)
+        private static (double, double) range(IReadOnlyList<ChartPoint> points, double? floor, double? ceiling)
         {
             if (points.Count == 0)
                 return (0, 1);
 
             double lo = points.Min(p => p.Value), hi = points.Max(p => p.Value);
             double pad = hi > lo ? (hi - lo) * 0.1 : Math.Max(Math.Abs(hi) * 0.1, 1);
-            return (lo - pad, hi + pad);
+            double bottom = lo - pad, top = hi + pad;
+
+            // Headroom never runs past what the measure can be (no 110% accuracy), but always keeps every point in view.
+            if (floor is double f)
+                bottom = Math.Max(bottom, Math.Min(f, lo));
+            if (ceiling is double c)
+                top = Math.Min(top, Math.Max(c, hi));
+
+            // All at a limit (every run 100%): a span below it rather than none.
+            if (top <= bottom)
+                bottom = top - Math.Max(Math.Abs(top) * 0.1, 1);
+
+            return (bottom, top);
         }
 
         /// <summary>The plot area: hovering anywhere picks the nearest point.</summary>

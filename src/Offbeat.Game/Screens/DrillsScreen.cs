@@ -90,17 +90,17 @@ namespace Offbeat.Game.Screens
         private long offsetNanos;
         private readonly osu.Framework.Bindables.Bindable<AudioDeviceIdentity?> output = new osu.Framework.Bindables.Bindable<AudioDeviceIdentity?>();
         private Choice<double> od = null!;
-        private SpriteText rankedNote = null!;
+        private Paragraph rankedNote = null!;
 
         /// <summary>The ranked drill being set up, if the player came from a leaderboard: played exactly (seed and OD).</summary>
         public Online.RankedDrillInfo? Ranked { get; private set; }
 
         private DrillSpec? rankedSpec;
         private Choice<bool> metronome = null!, hitSounds = null!, raceBest = null!;
-        private SpriteText ghostNote = null!;
+        private Paragraph ghostNote = null!;
         private (Ghost Ghost, Online.RankedDrillInfo Drill)? boardGhost;
         private CancellationTokenSource? fetchingGhost;
-        private SpriteText keys = null!, message = null!, offsetNote = null!;
+        private Paragraph keys = null!, message = null!, offsetNote = null!;
 
         /// <summary>The results of the last drill, while shown.</summary>
         public DrillResults? Results { get; private set; }
@@ -126,31 +126,42 @@ namespace Offbeat.Game.Screens
                         Children = new Drawable[]
                         {
                             editor = new DrillEditor(),
-                            rankedNote = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
-                            labelled("Overall difficulty (OD)", od = new Choice<double>(new[] { (5.0, "5"), (6.0, "6"), (7.0, "7"), (8.0, "8"), (9.0, "9"), (10.0, "10") }, 8)),
+                            rankedNote = new Paragraph(colour: OffbeatColours.PAPER),
                             new FillFlowContainer
                             {
-                                AutoSizeAxes = Axes.Both,
-                                Direction = FillDirection.Horizontal,
-                                Spacing = new osuTK.Vector2(48, 0),
+                                RelativeSizeAxes = Axes.X,
+                                AutoSizeAxes = Axes.Y,
+                                Direction = FillDirection.Full,
+                                Spacing = new osuTK.Vector2(40, 16),
                                 Children = new Drawable[]
                                 {
+                                    labelled("Overall difficulty (OD)", od = new Choice<double>(new[] { (5.0, "5"), (6.0, "6"), (7.0, "7"), (8.0, "8"), (9.0, "9"), (10.0, "10") }, 8)),
                                     labelled("Metronome", metronome = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
                                     labelled("Hit sounds", hitSounds = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
                                     offsetRow = labelled("Your offset", useOffset = new Choice<bool>(new[] { (true, "Use it"), (false, "Off") }, true)),
                                     labelled("Race your best", raceBest = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, false)),
                                 },
                             },
-                            ghostNote = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
-                            offsetNote = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
-                            keys = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
-                            new OffbeatButton("Start", start, primary: true),
-                            message = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
-                            recent = new FillFlowContainer
+                            new FillFlowContainer
                             {
                                 AutoSizeAxes = Axes.Both,
                                 Direction = FillDirection.Vertical,
-                                Spacing = new osuTK.Vector2(0, 0),
+                                Spacing = new osuTK.Vector2(0, 8),
+                                Children = new Drawable[]
+                                {
+                                    ghostNote = new Paragraph(),
+                                    offsetNote = new Paragraph(),
+                                    keys = new Paragraph(),
+                                },
+                            },
+                            new OffbeatButton("Start", start, primary: true),
+                            message = new Paragraph(colour: OffbeatColours.PAPER),
+                            recent = new FillFlowContainer
+                            {
+                                Width = Paragraph.MEASURE,
+                                AutoSizeAxes = Axes.Y,
+                                Direction = FillDirection.Vertical,
+                                Margin = new MarginPadding { Top = 16 },
                             },
                         },
                     },
@@ -546,7 +557,7 @@ namespace Offbeat.Game.Screens
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(16, 0),
+                        Spacing = new osuTK.Vector2(8, 0),
                         Children = new Drawable[]
                         {
                             new OffbeatButton(fromHistory ? "Play this drill" : "Again", () =>
@@ -593,13 +604,13 @@ namespace Offbeat.Game.Screens
             if (list.Count == 0)
                 return;
 
-            recent.Add(new SpriteText { Text = "Recent", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED });
+            recent.Add(new SpriteText { Text = "Recent", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED, Margin = new MarginPadding { Bottom = 4 } });
             foreach (var run in list)
             {
                 string when = run.CreatedAt.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
                 string result = run.Summary.Completed ? DrillResults.HeadlineFor(run.Spec, run.Summary) : "stopped";
                 var stored = run;
-                recent.Add(new OffbeatButton($"{when} · {run.Spec.Describe()} · {result}", () => ShowStored(stored)) { X = -16 });
+                recent.Add(new ListRow($"{when} · {run.Spec.Describe()} · {result}", () => ShowStored(stored)));
             }
         }
 

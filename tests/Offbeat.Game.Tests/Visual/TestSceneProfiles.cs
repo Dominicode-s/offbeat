@@ -98,7 +98,7 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("no reminder", () => !screen.Reminder.IsShown);
 
             AddStep("default output becomes the speakers", () => monitor.Current.Value = speakers);
-            AddAssert("reminder", () => screen.Reminder.Message?.Contains("on Headphones, now Speakers") == true);
+            AddAssert("reminder", () => screen.Reminder.Message?.Contains("measured on Headphones, but Speakers is playing now") == true);
 
             AddStep("switch to a new profile", () => screen.Picker!.Create("Speakers setup"));
             AddAssert("no reminder: nothing measured on it yet", () => !screen.Reminder.IsShown);

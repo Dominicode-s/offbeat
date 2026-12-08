@@ -85,8 +85,8 @@ namespace Offbeat.Game.Offset
             }
 
             show(ProfileStore.NeedsRetest(latest, current)
-                ? $"Your audio output has changed since this profile's offset was measured (on {latest!.Device!.Name}, now {current!.Name}). "
-                  + "Test again, or switch to the profile for this output."
+                ? $"Your offset was measured on {latest!.Device!.Name}, but {current!.Name} is playing now. "
+                  + "Test again, or switch to this output's profile."
                 : null);
         }
 

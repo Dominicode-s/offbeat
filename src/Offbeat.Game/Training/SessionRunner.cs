@@ -94,8 +94,7 @@ namespace Offbeat.Game.Training
                             {
                                 AutoSizeAxes = Axes.Both,
                                 Direction = FillDirection.Horizontal,
-                                Spacing = new osuTK.Vector2(16, 0),
-                                Margin = new MarginPadding { Left = -16 },
+                                Spacing = new osuTK.Vector2(8, 0),
                                 Children = new Drawable[]
                                 {
                                     next = new OffbeatButton("Next", advance, primary: true),

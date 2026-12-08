@@ -40,8 +40,7 @@ namespace Offbeat.Game.Updates
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(16, 0),
-                        Margin = new MarginPadding { Left = -16 },
+                        Spacing = new osuTK.Vector2(8, 0),
                     },
                 },
             };

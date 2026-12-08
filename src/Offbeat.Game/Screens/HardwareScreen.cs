@@ -82,27 +82,27 @@ namespace Offbeat.Game.Screens
                 Children = new Drawable[]
                 {
                     section("Keys and buttons",
-                        "Press each key and button you play with 30 times or so, at any pace. A press straight after a release, far quicker than a finger "
-                        + "can manage, is chatter: a worn or dirty switch counting one press as two. The polling rate is worked out from when presses arrive.",
+                        "Press each key and button you play with about 30 times, at any pace. Chatter (a worn switch counting one press as two) "
+                        + "and the polling rate show up here.",
                         keyTable = table(),
                         new OffbeatButton("Clear", () =>
                         {
                             Keys.Reset();
                             refresh(force: true);
-                        }) { X = -16 }),
+                        })),
                     section("Rollover",
-                        "Hold keys down one after another. If a key you press doesn't register, the keyboard can't report that many (or that combination) at once.",
+                        "Hold keys down one after another. A key that doesn't show up is one more than the keyboard can report at once.",
                         rolloverNow = text(),
                         rolloverMost = text(),
                         new OffbeatButton("Reset", () =>
                         {
                             Rollover.Reset();
                             refresh(force: true);
-                        }) { X = -16 }),
+                        })),
                     section("Input latency",
-                        $"Tap along to the beat with one input (say your keyboard) for half a minute, then with another (your tablet pen, or mouse) for half a "
-                        + "minute. You tap the same way with each, so the difference between them is the inputs' own. Esc stops.",
-                        comparisonButton = new OffbeatButton("Start", toggleComparison, primary: true) { X = -16 },
+                        "Tap along to the beat with one input for half a minute, then with another (keyboard, then pen or mouse). "
+                        + "You tap the same way with both, so the difference is the inputs' own latency. Escape stops.",
+                        comparisonButton = new OffbeatButton("Start", toggleComparison, primary: true),
                         comparisonStatus = text(),
                         comparisonTable = table()),
                 },

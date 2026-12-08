@@ -100,7 +100,7 @@ namespace Offbeat.Game.Screens
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
                                 Direction = FillDirection.Full,
-                                Margin = new MarginPadding { Left = -16 },
+                                Spacing = new osuTK.Vector2(8),
                             },
                             drillCharts = new FillFlowContainer
                             {
@@ -131,8 +131,7 @@ namespace Offbeat.Game.Screens
                             {
                                 AutoSizeAxes = Axes.Both,
                                 Direction = FillDirection.Horizontal,
-                                Spacing = new osuTK.Vector2(16, 0),
-                                Margin = new MarginPadding { Left = -16 },
+                                Spacing = new osuTK.Vector2(8, 0),
                                 Children = new Drawable[]
                                 {
                                     new OffbeatButton("Export drill runs (CSV)", () => Export(runsOnly: true)),
@@ -164,14 +163,14 @@ namespace Offbeat.Game.Screens
             switch (spec)
             {
                 case SpeedTestDrill:
-                    drillCharts.Add(new ProgressChart("Taps per second", points(history, s => s.TapsPerSecond), v => v.ToString("0.00", invariant)));
+                    drillCharts.Add(new ProgressChart("Taps per second", points(history, s => s.TapsPerSecond), v => v.ToString("0.00", invariant), floor: 0));
                     break;
 
                 case BpmLadderDrill:
                     // Runs that cleared nothing have no top set to chart.
                     var cleared = history.Where(r => r.Summary.TopBpm > 0).ToList();
                     drillCharts.Add(new ProgressChart("Top BPM cleared", points(cleared, s => s.TopBpm), v => v.ToString("0", invariant)));
-                    drillCharts.Add(new ProgressChart("Unstable rate at the top set (lower is better)", points(cleared, s => s.TopSetUnstableRate), v => v.ToString("0", invariant)));
+                    drillCharts.Add(new ProgressChart("Unstable rate at the top set (lower is better)", points(cleared, s => s.TopSetUnstableRate), v => v.ToString("0", invariant), floor: 0));
                     break;
 
                 default:
@@ -179,8 +178,8 @@ namespace Offbeat.Game.Screens
                     var accuracy = spec is AlternateCheckDrill { Strict: false } ? (Func<DrillSummary, double>)(s => s.KeyedAccuracy) : s => s.Accuracy;
                     double od = history.Count > 0 ? history[^1].OverallDifficulty : 8;
                     var atOd = history.Where(r => r.OverallDifficulty == od).ToList();
-                    drillCharts.Add(new ProgressChart($"Accuracy at OD {od.ToString("0.#", invariant)}", points(atOd, s => accuracy(s) * 100), v => v.ToString("0.0", invariant) + "%"));
-                    drillCharts.Add(new ProgressChart("Unstable rate, any OD (lower is better)", points(history, s => s.UnstableRate), v => v.ToString("0", invariant)));
+                    drillCharts.Add(new ProgressChart($"Accuracy at OD {od.ToString("0.#", invariant)}", points(atOd, s => accuracy(s) * 100), v => v.ToString("0.0", invariant) + "%", floor: 0, ceiling: 100));
+                    drillCharts.Add(new ProgressChart("Unstable rate, any OD (lower is better)", points(history, s => s.UnstableRate), v => v.ToString("0", invariant), floor: 0));
                     break;
             }
         }

@@ -81,7 +81,6 @@ namespace Offbeat.Game.Screens
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Full,
-                        Margin = new MarginPadding { Left = -16 },
                     },
                     new FillFlowContainer
                     {
@@ -106,8 +105,7 @@ namespace Offbeat.Game.Screens
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(16, 0),
-                        Margin = new MarginPadding { Left = -16 },
+                        Spacing = new osuTK.Vector2(8, 0),
                     },
                 },
             };
