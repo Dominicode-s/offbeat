@@ -184,6 +184,15 @@ namespace Offbeat.Desktop.Tray
             return true;
         }
 
+        private bool stillThere(nint window)
+        {
+            var data = baseData(window);
+            data.Flags = TrayNative.NIF_TIP | TrayNative.NIF_SHOWTIP;
+            TrayNative.Copy(tooltip, data.Tip, 128);
+            shown = TrayNative.ShellNotifyIcon(TrayNative.NIM_MODIFY, ref data);
+            return shown;
+        }
+
         private void destroy(nint window)
         {
             if (shown)
@@ -252,8 +261,10 @@ namespace Offbeat.Desktop.Tray
 
             if (msg == taskbarCreated && taskbarCreated != 0)
             {
-                // Explorer restarted: the icon has to be added again.
-                add();
+                // Explorer restarted: the icon has to be added again. Sometimes it survived (then adding fails but
+                // modifying works). If it's really gone, bring the window back: hidden with no icon there'd be no way in.
+                if (!add() && !stillThere(window))
+                    OpenRequested?.Invoke();
                 return 0;
             }
 

@@ -25,9 +25,11 @@ namespace Offbeat.Desktop
 
             // One Offbeat at a time (two would share the database and fight over raw input). Starting it again while
             // it runs, perhaps hidden in the tray, brings that one back instead.
-            using var instance = new Mutex(true, @"Local\Offbeat.Instance", out bool first);
-            using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Offbeat.Show");
-            if (!first)
+            // (Named events are Windows-only in .NET, so elsewhere there's no guard.)
+            bool first = true;
+            using var instance = OperatingSystem.IsWindows() ? new Mutex(true, @"Local\Offbeat.Instance", out first) : null;
+            using var showSignal = OperatingSystem.IsWindows() ? new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Offbeat.Show") : null;
+            if (showSignal != null && !first)
             {
                 if (OperatingSystem.IsWindows())
                     Tray.TrayNative.AllowSetForegroundWindow(Tray.TrayNative.ASFW_ANY);
@@ -55,9 +57,9 @@ namespace Offbeat.Desktop
                 Tray = tray,
                 InitialScreen = Array.Find(args, a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase))?["--screen=".Length..],
             };
-            var showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => game.ShowWindow(), null, Timeout.Infinite, executeOnlyOnce: false);
+            var showWait = showSignal == null ? null : ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => game.ShowWindow(), null, Timeout.Infinite, executeOnlyOnce: false);
             host.Run(game);
-            showWait.Unregister(null);
+            showWait?.Unregister(null);
 
             if (listener != null && OperatingSystem.IsWindows())
                 Logger.Log($"Precise input on exit: {listener.Stats}; GC latency mode {GCSettings.LatencyMode}");
