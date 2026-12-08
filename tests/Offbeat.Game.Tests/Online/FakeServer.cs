@@ -39,6 +39,11 @@ namespace Offbeat.Game.Tests.Online
         /// <summary>The ranked stream the fake server lists (drill 3, OD 8).</summary>
         public static readonly Offbeat.Core.Drills.StreamDrill RANKED = new Offbeat.Core.Drills.StreamDrill { Seed = 0, Bpm = 120, Notes = 32 };
 
+        /// <summary>This week's challenge (drill 5).</summary>
+        public static readonly Offbeat.Core.Drills.RhythmDrill CHALLENGE = new Offbeat.Core.Drills.RhythmDrill { Seed = 42, Bpm = 150, Beats = 16 };
+
+        public DateTimeOffset ChallengeEnds { get; set; } = DateTimeOffset.UtcNow.AddDays(3).AddHours(1);
+
         public HttpStatusCode RunsStatus { get; set; } = HttpStatusCode.Created;
         public string RunStatus { get; set; } = "ok";
         public int Submitted { get; private set; }
@@ -80,9 +85,13 @@ namespace Offbeat.Game.Tests.Online
                             ? json(HttpStatusCode.BadRequest, "{\"title\":\"Bad Request\",\"status\":400,\"detail\":\"Nothing was played.\"}")
                             : new HttpResponseMessage(RunsStatus);
 
-                case "/v1/leaderboards/3":
+                case var board when board.StartsWith("/v1/leaderboards/", StringComparison.Ordinal):
                     LastBoardQuery = request.RequestUri.Query;
-                    return json(HttpStatusCode.OK, BOARD);
+                    return json(HttpStatusCode.OK, BOARD.Replace("\"drillId\":3", "\"drillId\":" + board["/v1/leaderboards/".Length..], StringComparison.Ordinal));
+
+                case "/v1/challenges/current":
+                    return json(HttpStatusCode.OK, "{\"drill\":{\"id\":5,\"title\":\"Weekly challenge\",\"spec\":" + Offbeat.Core.Drills.DrillJson.Serialize(CHALLENGE)
+                                                   + ",\"overallDifficulty\":8},\"startsAt\":\"2026-12-07T00:00:00Z\",\"endsAt\":\"" + ChallengeEnds.ToString("O") + "\"}");
 
                 case "/v1/friends":
                     return json(HttpStatusCode.OK, "[]");

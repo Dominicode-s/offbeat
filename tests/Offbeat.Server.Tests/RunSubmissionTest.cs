@@ -38,7 +38,7 @@ namespace Offbeat.Server.Tests
             using var client = server.CreateClient();
 
             var drills = await client.GetFromJsonAsync<List<RankedDrill>>("/v1/drills/ranked");
-            Assert.That(drills, Has.Count.EqualTo(8));
+            Assert.That(drills, Has.Count.EqualTo(9), "the 8 standing ranked drills and this week's challenge");
             foreach (var drill in drills!)
                 Assert.DoesNotThrow(() => DrillJson.Deserialize(drill.Spec.GetRawText()).Generate(), drill.Title);
         }

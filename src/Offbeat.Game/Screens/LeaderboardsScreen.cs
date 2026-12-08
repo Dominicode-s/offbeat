@@ -51,6 +51,10 @@ namespace Offbeat.Game.Screens
         private SpriteText status = null!, heading = null!;
         private OffbeatButton play = null!;
         private IReadOnlyList<RankedDrillInfo> drills = Array.Empty<RankedDrillInfo>();
+        private Challenge? challenge;
+
+        /// <summary>This week's challenge, if the server has one.</summary>
+        public Challenge? WeeklyChallenge => challenge;
         private HashSet<long> following = new HashSet<long>();
         private CancellationTokenSource? loading;
         private int page = 1;
@@ -134,7 +138,8 @@ namespace Offbeat.Game.Screens
         {
             Drill = drill ?? throw new ArgumentNullException(nameof(drill));
             page = 1;
-            heading.Text = drill.Title + (drill.OverallDifficulty == 8 ? string.Empty : $" · OD {drill.OverallDifficulty.ToString(invariant)}");
+            heading.Text = drill.Title + (drill.OverallDifficulty == 8 ? string.Empty : $" · OD {drill.OverallDifficulty.ToString(invariant)}")
+                           + (challenge?.Drill.Id == drill.Id ? " · " + EndsIn(challenge.EndsAt) : string.Empty);
             play.Alpha = drill.TryReadSpec() != null ? 1 : 0;
             refresh();
         }
@@ -143,11 +148,17 @@ namespace Offbeat.Game.Screens
         {
             drills = await submissions.RankedAsync().ConfigureAwait(false);
             var friends = await friendsAsync().ConfigureAwait(false);
+            var week = await challengeAsync().ConfigureAwait(false);
 
             Schedule(() =>
             {
                 following = friends;
+                challenge = week;
                 drillList.Clear();
+
+                // This week's challenge first.
+                if (week != null)
+                    drills = drills.Where(d => d.Id != week.Drill.Id).Prepend(week.Drill).ToList();
 
                 if (drills.Count == 0)
                 {
@@ -158,11 +169,40 @@ namespace Offbeat.Game.Screens
                 foreach (var drill in drills)
                 {
                     var chosen = drill;
-                    drillList.Add(new OffbeatButton(drill.Title, () => Show(chosen)));
+                    drillList.Add(new OffbeatButton(drill.Id == week?.Drill.Id ? "This week's challenge" : drill.Title, () => Show(chosen)));
                 }
 
                 Show(drills[0]);
             });
+        }
+
+        /// <summary>"ends in 3 days", "ends in 5 hours"…</summary>
+        internal static string EndsIn(DateTimeOffset end, DateTimeOffset? now = null)
+        {
+            var left = end - (now ?? DateTimeOffset.UtcNow);
+            if (left <= TimeSpan.Zero)
+                return "ended";
+            if (left.TotalDays >= 2)
+                return $"ends in {(int)left.TotalDays} days";
+            if (left.TotalHours >= 2)
+                return $"ends in {(int)left.TotalHours} hours";
+            return "ends within the next two hours";
+        }
+
+        private async Task<Challenge?> challengeAsync()
+        {
+            if (account.Server is not Uri server)
+                return null;
+
+            try
+            {
+                using var client = Api(server);
+                return await client.CurrentChallengeAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OnlineException)
+            {
+                return null;
+            }
         }
 
         private async Task<HashSet<long>> friendsAsync()

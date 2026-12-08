@@ -54,6 +54,8 @@ namespace Offbeat.Game.Tests.Visual
             LeaderboardsScreen screen = null!;
             setUp(() => screen = new LeaderboardsScreen { Api = uri => new OnlineApi(uri, server) });
             AddUntilStep("board shown", () => screen.Board != null);
+            AddStep("the stream's board", () => screen.Show(submissions.RankedAsync().GetAwaiter().GetResult().Single(d => d.Id == 3)));
+            AddUntilStep("its board", () => screen.Board?.DrillId == 3);
             AddAssert("the ranked drill", () => screen.Drill?.Id == 3);
             AddAssert("rows and your place", () =>
             {
@@ -76,6 +78,27 @@ namespace Offbeat.Game.Tests.Visual
                 InputManager.Click(osuTK.Input.MouseButton.Left);
             });
             AddAssert("handed to the Drills screen", () => submissions.PlayRequest?.Id == 3);
+        }
+
+        [Test]
+        public void TestChallengeComesFirst()
+        {
+            LeaderboardsScreen screen = null!;
+            setUp(() => screen = new LeaderboardsScreen { Api = uri => new OnlineApi(uri, server) });
+            AddUntilStep("loaded", () => screen.WeeklyChallenge != null && screen.Drill != null);
+            AddAssert("shown first", () => screen.Drill!.Id == 5);
+            AddAssert("says when it ends", () => screen.ChildrenOfType<SpriteText>().Any(t => t.Text.ToString().Contains("ends in 3 days", StringComparison.Ordinal)));
+            AddAssert("labelled", () => screen.ChildrenOfType<SpriteText>().Any(t => t.Text.ToString() == "This week's challenge"));
+        }
+
+        [TestCase(80, "ends in 3 days")]
+        [TestCase(30, "ends in 30 hours")]
+        [TestCase(1, "ends within the next two hours")]
+        [TestCase(-1, "ended")]
+        public void TestEndsIn(int hours, string expected)
+        {
+            var now = DateTimeOffset.UnixEpoch;
+            Assert.That(LeaderboardsScreen.EndsIn(now.AddHours(hours), now), Is.EqualTo(expected));
         }
 
         [Test]

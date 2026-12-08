@@ -34,6 +34,9 @@ namespace Offbeat.Game.Online
         }
     }
 
+    /// <summary>This week's challenge: a ranked drill, and when its week ends.</summary>
+    public sealed record Challenge(RankedDrillInfo Drill, DateTimeOffset StartsAt, DateTimeOffset EndsAt);
+
     /// <summary>One player's best run on a leaderboard.</summary>
     public sealed record BoardEntry(long Rank, Player Player, long RunId, double Accuracy, double KeyedAccuracy, double UnstableRate,
                                     double TapsPerSecond, double TopBpm, double TopSetUnstableRate, DateTimeOffset SubmittedAt);
@@ -130,6 +133,9 @@ namespace Offbeat.Game.Online
                 return null;
             }
         }
+
+        public Task<Challenge> CurrentChallengeAsync(CancellationToken cancellation) =>
+            send(new HttpRequestMessage(HttpMethod.Get, "v1/challenges/current"), OnlineJsonContext.Default.Challenge, cancellation);
 
         /// <summary>A page of a ranked drill's leaderboard ("global", "country", "bracket" or "friends").</summary>
         public Task<Board> LeaderboardAsync(long drillId, string scope, int page, string? session, CancellationToken cancellation)
@@ -265,6 +271,7 @@ namespace Offbeat.Game.Online
     [JsonSerializable(typeof(SubmittedRun))]
     [JsonSerializable(typeof(List<RankedDrillInfo>))]
     [JsonSerializable(typeof(Board))]
+    [JsonSerializable(typeof(Challenge))]
     [JsonSerializable(typeof(List<Player>))]
     internal sealed partial class OnlineJsonContext : JsonSerializerContext
     {
