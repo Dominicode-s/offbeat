@@ -56,6 +56,10 @@ namespace Offbeat.Desktop
                 PortableInstallation = Array.Exists(args, a => a.Equals("--portable", StringComparison.OrdinalIgnoreCase)),
             });
 
+            // The files the last update moved aside.
+            var installer = Environment.ProcessPath is string exe ? new Updates.ZipInstaller(exe) : null;
+            installer?.CleanUp();
+
             using RawInputListener? listener = startInput();
             using Tray.TrayIcon? tray = startTray();
             string? discordId = Environment.GetEnvironmentVariable("OFFBEAT_DISCORD_APPLICATION_ID") ?? DISCORD_APPLICATION_ID;
@@ -65,6 +69,7 @@ namespace Offbeat.Desktop
                 Credentials = OperatingSystem.IsWindows() ? new Online.WindowsCredentialStore() : new Offbeat.Game.Online.MemoryCredentialStore(),
                 Tray = tray,
                 PresenceSink = discord,
+                UpdateInstaller = installer,
                 InitialScreen = Array.Find(args, a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase))?["--screen=".Length..],
             };
             var showWait = showSignal == null ? null : ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => game.ShowWindow(), null, Timeout.Infinite, executeOnlyOnce: false);

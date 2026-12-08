@@ -39,6 +39,11 @@ namespace Offbeat.Game
         public Presence.IPresenceSink? PresenceSink { get; init; }
 
         private Presence.RichPresence presence = null!;
+
+        /// <summary>Installs updates: from the desktop host.</summary>
+        public Updates.IUpdateInstaller? UpdateInstaller { get; init; }
+
+        private Updates.UpdateChecker updates = null!;
         private bool quitting;
 
         private Online.Account account = null!;
@@ -64,6 +69,14 @@ namespace Offbeat.Game
             dependencies.Cache(submissions);
             dependencies.Cache(reminders = new Reminders.ReminderService(Tray));
             dependencies.Cache(presence = new Presence.RichPresence(PresenceSink));
+            dependencies.Cache(updates = new Updates.UpdateChecker(UpdateInstaller)
+            {
+                Exit = () =>
+                {
+                    quitting = true;
+                    Exit();
+                },
+            });
             return dependencies;
         }
 
@@ -90,7 +103,7 @@ namespace Offbeat.Game
             // The input pump and metronome host first: children update in order, so this frame's input events are
             // delivered before any screen's Update runs.
             reminders.InUse = () => host.IsActive.Value || shell.InputLocked;
-            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, reminders, presence, shell = new OffbeatShell() };
+            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, reminders, presence, updates, shell = new OffbeatShell() };
             presence.Shell = shell;
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());

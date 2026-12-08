@@ -57,6 +57,7 @@ namespace Offbeat.Game.Screens
                         },
                     },
                     Reminder = new RetestReminder(),
+                    new Updates.UpdatePanel(),
                     new TextFlowContainer(t =>
                     {
                         t.Font = OffbeatFont.Sans(OffbeatFont.BODY);

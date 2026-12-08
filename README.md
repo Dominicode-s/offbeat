@@ -28,6 +28,16 @@ A release build is one self-contained exe:
 dotnet publish src/Offbeat.Desktop -c Release -r win-x64 -o dist
 ```
 
+## Releasing
+
+Push a version tag (`git tag v1.2.0 && git push origin v1.2.0`). The Release workflow tests, publishes, zips the exe with
+its licences as `Offbeat-win-x64.zip`, writes its SHA-256 next to it, and creates the GitHub release with generated
+notes. A tag with a suffix (`v1.3.0-beta.1`) becomes a pre-release.
+
+Installed copies ask GitHub for the latest release once a day (players can turn this off on the Home screen), offer it,
+download it, check it against its SHA-256, and swap it in on restart. Builds without a version tag are 0.0.0 and never
+update. The exe isn't code-signed yet, so Windows SmartScreen warns on first run.
+
 ## Layout
 
 | Path | What |
