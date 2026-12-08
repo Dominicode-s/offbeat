@@ -19,6 +19,7 @@ namespace Offbeat.Game
     {
         private readonly TimedInputPump timedInput;
         private readonly MetronomeHost metronome = new MetronomeHost();
+        private readonly AudioOutputMonitor outputMonitor = new AudioOutputMonitor();
         private OffbeatShell shell = null!;
         private LocalDatabase? database;
         private DependencyContainer dependencies = null!;
@@ -41,6 +42,7 @@ namespace Offbeat.Game
             dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
             dependencies.Cache(timedInput);
             dependencies.Cache(metronome);
+            dependencies.Cache(outputMonitor);
             return dependencies;
         }
 
@@ -53,6 +55,7 @@ namespace Offbeat.Game
             if (database.Problem != null)
                 Logger.Log(database.Problem, level: LogLevel.Important);
             dependencies.Cache(database);
+            dependencies.Cache(new ProfileStore(database));
 
             // SDL's relative mouse mode registers its own Raw Input mouse handler, which would take the
             // process's mouse registration away from the precise input listener. Offbeat never needs
@@ -62,7 +65,7 @@ namespace Offbeat.Game
 
             // The input pump and metronome host first: children update in order, so this frame's input events are
             // delivered before any screen's Update runs.
-            Children = new Drawable[] { timedInput, metronome, shell = new OffbeatShell() };
+            Children = new Drawable[] { timedInput, metronome, outputMonitor, shell = new OffbeatShell() };
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());
             shell.AddDestination("Timing", () => new TimingScreen());

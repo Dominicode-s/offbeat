@@ -1,6 +1,7 @@
 using Offbeat.Game.Audio;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Input;
+using Offbeat.Game.Offset;
 using Offbeat.Game.Store;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
@@ -21,6 +22,9 @@ namespace Offbeat.Game.Screens
 
         [Resolved(CanBeNull = true)]
         private LocalDatabase? database { get; set; }
+
+        /// <summary>The audio-output re-test reminder.</summary>
+        public RetestReminder Reminder { get; private set; } = null!;
 
         private Stat inputStat = null!;
         private Stat audioStat = null!;
@@ -52,6 +56,7 @@ namespace Offbeat.Game.Screens
                             audioStat = new Stat("Audio clock"),
                         },
                     },
+                    Reminder = new RetestReminder(),
                     new TextFlowContainer(t =>
                     {
                         t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
