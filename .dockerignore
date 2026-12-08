@@ -1,0 +1,13 @@
+# Only what the server image needs is copied (see src/Offbeat.Server/Dockerfile); keep the context small.
+**/bin/
+**/obj/
+.git/
+.vs/
+dist/
+docs/
+tools/
+tests/
+src/Offbeat.Desktop/
+src/Offbeat.Game/
+src/Offbeat.Resources/
+*.db
