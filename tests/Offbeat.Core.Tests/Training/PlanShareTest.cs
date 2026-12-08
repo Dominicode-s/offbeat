@@ -36,7 +36,7 @@ namespace Offbeat.Core.Tests.Training
             Assert.DoesNotThrow(plan.Validate);
 
             int json = Encoding.UTF8.GetByteCount(PlanJson.Serialize(plan));
-            Assert.That(json, Is.LessThan(256 * 1024), "under the server's limit");
+            Assert.That(json, Is.LessThan(256 * 1024), "well under the server's 512 KB limit");
             Assert.That(json, Is.LessThan(PlanShare.MAX_JSON_BYTES / 2));
             Assert.That(PlanShare.Decode(PlanShare.Encode(plan)), Is.EqualTo(plan));
 

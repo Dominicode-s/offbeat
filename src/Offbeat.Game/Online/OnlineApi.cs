@@ -186,7 +186,7 @@ namespace Offbeat.Game.Online
         /// <summary>Publishes a plan, returning its short code.</summary>
         public Task<PublishedPlanInfo> PublishPlanAsync(string session, Offbeat.Core.Training.TrainingPlan plan, CancellationToken cancellation)
         {
-            using var json = System.Text.Json.JsonDocument.Parse(Offbeat.Core.Training.PlanJson.Serialize(plan));
+            using var json = System.Text.Json.JsonDocument.Parse(Offbeat.Core.Training.PlanJson.Serialize(Offbeat.Core.Training.PlanShare.WithoutSeeds(plan)));
             var request = new HttpRequestMessage(HttpMethod.Post, "v1/plans")
             {
                 Content = JsonContent.Create(new PublishBody(json.RootElement.Clone()), OnlineJsonContext.Default.PublishBody),

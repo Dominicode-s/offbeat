@@ -35,7 +35,7 @@ namespace Offbeat.Server.Plans
         public const int PER_PLAYER_PER_DAY = 20;
 
         /// <summary>The largest plan JSON taken: above the largest valid plan (see <c>TrainingPlan.MAX_TOTAL_ITEMS</c>).</summary>
-        public const int MAX_PLAN_BYTES = 256 * 1024;
+        public const int MAX_PLAN_BYTES = 512 * 1024;
 
         public static void Map(IEndpointRouteBuilder app)
         {
