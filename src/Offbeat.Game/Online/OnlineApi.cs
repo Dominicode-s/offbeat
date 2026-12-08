@@ -47,7 +47,6 @@ namespace Offbeat.Game.Online
     /// <summary>What the server made of a submitted run: "ok", or "flagged" (kept for a person to review).</summary>
     public sealed record SubmittedRun(long RunId, string Status, IReadOnlyList<string> Flags, double Accuracy, double UnstableRate, double TapsPerSecond, double TopBpm);
 
-    /// <summary>The server couldn't be used: unreachable, refused, or answered something unexpected.</summary>
     public sealed record PublishedPlanInfo(string Code);
 
     /// <summary>A published plan as the server gives it: read it with <see cref="ReadPlan"/>, which checks it.</summary>
@@ -57,6 +56,7 @@ namespace Offbeat.Game.Online
         public Offbeat.Core.Training.TrainingPlan ReadPlan() => Offbeat.Core.Training.PlanJson.Deserialize(Plan.GetRawText());
     }
 
+    /// <summary>The server couldn't be used: unreachable, refused, or answered something unexpected.</summary>
     public sealed class OnlineException : Exception
     {
         public OnlineException(string message, Exception? inner = null)
@@ -247,9 +247,9 @@ namespace Offbeat.Game.Online
                     if (response.StatusCode == HttpStatusCode.Unauthorized)
                         throw new OnlineException("Your session has ended. Sign in again.") { Unauthorised = true };
                     if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
-                        throw new OnlineException("The server can't do that right now (sign-in may not be set up on it).");
+                        throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "The server can't do that right now (sign-in may not be set up on it).");
                     if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                        throw new OnlineException("Too many tries. Wait a minute and try again.");
+                        throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "Too many tries. Wait a minute and try again.");
                     if (conflictIsNull && response.StatusCode == HttpStatusCode.Conflict)
                         throw new OnlineException(already);
                     if (response.StatusCode == HttpStatusCode.UpgradeRequired)

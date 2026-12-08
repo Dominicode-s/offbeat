@@ -15,10 +15,10 @@ namespace Offbeat.Core.Training
     {
         public const string PREFIX = "offbeat-plan:";
 
-        /// <summary>The longest share code read; far beyond the largest valid plan.</summary>
-        public const int MAX_CODE_LENGTH = 200_000;
+        /// <summary>The longest share code read (the largest valid plan's is a fraction of this).</summary>
+        public const int MAX_CODE_LENGTH = 500_000;
 
-        /// <summary>The most a share code may unpack to, so a crafted one can't balloon.</summary>
+        /// <summary>The most a share code may unpack to, so a crafted one can't balloon: over twice the largest valid plan.</summary>
         public const int MAX_JSON_BYTES = 1_000_000;
 
         /// <summary>Published codes: 8 characters with nothing easily misread (no 0/O, 1/I/L).</summary>
@@ -44,6 +44,10 @@ namespace Offbeat.Core.Training
         public static TrainingPlan Decode(string code)
         {
             ArgumentNullException.ThrowIfNull(code);
+
+            // Generous room for line breaks from pasting, but not a whole clipboard copied for nothing.
+            if (code.Length > MAX_CODE_LENGTH * 2)
+                throw new FormatException("That share code is too long.");
             string text = string.Concat(code.Where(c => !char.IsWhiteSpace(c)));
 
             if (!text.StartsWith(PREFIX, StringComparison.OrdinalIgnoreCase))
@@ -91,8 +95,8 @@ namespace Offbeat.Core.Training
             }
             catch (FormatException e) when (e.InnerException is System.Text.Json.JsonException)
             {
-                // Not even JSON: most likely cut short when copied.
-                throw new FormatException("That share code is damaged: check it was copied whole.", e);
+                // Not readable JSON: most likely cut short when copied (or from a newer Offbeat that writes plans differently).
+                throw new FormatException("That share code is damaged: check it was copied whole, and that your Offbeat is up to date.", e);
             }
         }
 

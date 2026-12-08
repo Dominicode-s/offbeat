@@ -72,6 +72,10 @@ namespace Offbeat.Server.Tests
             Assert.That((await client.PostAsync("/v1/plans", body("""{"version":1,"name":"","description":"","sessions":[]}"""))).StatusCode,
                 Is.EqualTo(HttpStatusCode.BadRequest));
             Assert.That((await client.PostAsync("/v1/plans", body("""{"name":"x"}"""))).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+            var missing = await client.PostAsync("/v1/plans", JsonContent.Create(new { other = 1 }));
+            Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That(await missing.Content.ReadAsStringAsync(), Does.Contain("No plan."));
         }
 
         [Test]

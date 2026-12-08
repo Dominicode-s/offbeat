@@ -25,6 +25,26 @@ namespace Offbeat.Core.Tests.Training
         }
 
         [Test]
+        public void TestTheLargestValidPlanCanBeSharedAndPublished()
+        {
+            // The most drills a plan can have, each as wordy as a drill gets, with full-precision targets.
+            var item = new PlanItem(new BpmLadderDrill { StartBpm = 123.456789, StepBpm = 7.654321, MaxUnstableRate = 149.987654 }, 20,
+                new PlanTarget(123.456789012, 0.912345678901));
+            var plan = new TrainingPlan(new string('n', 60), new string('d', 500),
+                Enumerable.Range(0, TrainingPlan.MAX_TOTAL_ITEMS / TrainingPlan.MAX_ITEMS)
+                          .Select(i => new PlanSession(new string('s', 60), Enumerable.Repeat(item, TrainingPlan.MAX_ITEMS).ToArray())).ToArray());
+            Assert.DoesNotThrow(plan.Validate);
+
+            int json = Encoding.UTF8.GetByteCount(PlanJson.Serialize(plan));
+            Assert.That(json, Is.LessThan(256 * 1024), "under the server's limit");
+            Assert.That(json, Is.LessThan(PlanShare.MAX_JSON_BYTES / 2));
+            Assert.That(PlanShare.Decode(PlanShare.Encode(plan)), Is.EqualTo(plan));
+
+            var tooBig = plan with { Sessions = plan.Sessions.Append(new PlanSession("One more", new[] { item })).ToArray() };
+            Assert.That(Assert.Throws<ArgumentException>(tooBig.Validate)!.Message, Does.Contain("600 drills in all"));
+        }
+
+        [Test]
         public void TestSeedsArentShared()
         {
             var plan = new TrainingPlan("P", "", new[] { new PlanSession("A", new[] { new PlanItem(new StreamDrill { Seed = 1234 }, 1, null) }) });

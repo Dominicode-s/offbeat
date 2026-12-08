@@ -54,7 +54,8 @@ namespace Offbeat.Game.Screens
         public Func<Uri, OnlineApi> Api { get; init; } = server => new OnlineApi(server);
 
         private OffbeatTextBox importCode = null!;
-        private CancellationTokenSource? online;
+        private CancellationTokenSource? importing;
+        private CancellationTokenSource? publishing;
 
         /// <summary>What the last import or share said (for tests).</summary>
         public string Message => message.Text.ToString();
@@ -285,7 +286,13 @@ namespace Offbeat.Game.Screens
         /// <summary>Copies the plan's share code (the whole plan, to paste anywhere).</summary>
         public void CopyShareCode(PlanEntry entry)
         {
-            clipboard?.SetText(PlanShare.Encode(entry.Plan));
+            if (clipboard == null)
+            {
+                message.Text = "The clipboard isn't available.";
+                return;
+            }
+
+            clipboard.SetText(PlanShare.Encode(entry.Plan));
             message.Text = "Share code copied. Paste it into Import a plan on another Offbeat.";
         }
 
@@ -298,7 +305,12 @@ namespace Offbeat.Game.Screens
                 return;
             }
 
-            var token = restartOnline();
+            // One at a time: a second click mustn't publish twice, or lose the first's code by cancelling it.
+            if (publishing != null)
+                return;
+
+            publishing = new CancellationTokenSource();
+            var token = publishing.Token;
             message.Text = "Publishing…";
             _ = Task.Run(async () =>
             {
@@ -310,6 +322,7 @@ namespace Offbeat.Game.Screens
                     {
                         if (token.IsCancellationRequested)
                             return;
+                        publishing = null;
                         string code = Pretty(published.Code);
                         clipboard?.SetText(code);
                         message.Text = $"Published as {code} (copied). Anyone can import it with that code.";
@@ -322,8 +335,10 @@ namespace Offbeat.Game.Screens
                 {
                     Schedule(() =>
                     {
-                        if (!token.IsCancellationRequested)
-                            message.Text = "Couldn't publish: " + e.Message;
+                        if (token.IsCancellationRequested)
+                            return;
+                        publishing = null;
+                        message.Text = "Couldn't publish: " + e.Message;
                     });
                 }
             }, CancellationToken.None);
@@ -347,7 +362,9 @@ namespace Offbeat.Game.Screens
                     return;
                 }
 
-                var token = restartOnline();
+                importing?.Cancel();
+                importing = new CancellationTokenSource();
+                var token = importing.Token;
                 message.Text = "Fetching…";
                 _ = Task.Run(async () =>
                 {
@@ -429,13 +446,6 @@ namespace Offbeat.Game.Screens
                 Logger.Error(e, "Couldn't import a plan.");
                 message.Text = "Couldn't save the imported plan.";
             }
-        }
-
-        private CancellationToken restartOnline()
-        {
-            online?.Cancel();
-            online = new CancellationTokenSource();
-            return online.Token;
         }
 
         /// <summary>Whether a plan has targets on drills whose tempo can move: only then is adjusting offered.</summary>
@@ -608,7 +618,8 @@ namespace Offbeat.Game.Screens
         {
             Runner?.Player?.Stop();
             shell?.InputLocked = false;
-            online?.Cancel();
+            importing?.Cancel();
+            publishing?.Cancel();
             return base.OnExiting(e);
         }
     }

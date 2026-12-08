@@ -20,13 +20,21 @@ namespace Offbeat.Server.Plans
     /// <summary>A published plan: its JSON (for the client to read and check), who published it, and when.</summary>
     public sealed record SharedPlan(string Code, JsonElement Plan, string Author, DateTimeOffset PublishedAt);
 
+    [System.Text.Json.Serialization.JsonSourceGenerationOptions(PropertyNamingPolicy = System.Text.Json.Serialization.JsonKnownNamingPolicy.CamelCase)]
+    [System.Text.Json.Serialization.JsonSerializable(typeof(PlanSubmission))]
+    [System.Text.Json.Serialization.JsonSerializable(typeof(PublishedPlan))]
+    [System.Text.Json.Serialization.JsonSerializable(typeof(SharedPlan))]
+    internal sealed partial class PlanJsonContext : System.Text.Json.Serialization.JsonSerializerContext
+    {
+    }
+
     /// <summary>Publishing training plans under short codes, and fetching them.</summary>
     internal static class PlanEndpoints
     {
         /// <summary>Plans a player can publish in a day.</summary>
         public const int PER_PLAYER_PER_DAY = 20;
 
-        /// <summary>The largest plan JSON taken; the biggest valid plans are well under it.</summary>
+        /// <summary>The largest plan JSON taken: above the largest valid plan (see <c>TrainingPlan.MAX_TOTAL_ITEMS</c>).</summary>
         public const int MAX_PLAN_BYTES = 256 * 1024;
 
         public static void Map(IEndpointRouteBuilder app)
@@ -50,6 +58,9 @@ namespace Offbeat.Server.Plans
             }
 
             // Only valid plans, stored as Offbeat writes them (seeds cleared): never the client's text as given.
+            if (submission.Plan.ValueKind != JsonValueKind.Object)
+                return Results.Problem("No plan.", statusCode: StatusCodes.Status400BadRequest);
+
             TrainingPlan plan;
             try
             {

@@ -141,7 +141,8 @@ namespace Offbeat.Game.Training
         public string? AddItem(int setCount, PlanTarget? target)
         {
             string? refusal = drill.Problem
-                              ?? (sessions[selected].Items.Count >= TrainingPlan.MAX_ITEMS ? $"A session has at most {TrainingPlan.MAX_ITEMS} drills." : null);
+                              ?? (sessions[selected].Items.Count >= TrainingPlan.MAX_ITEMS ? $"A session has at most {TrainingPlan.MAX_ITEMS} drills." : null)
+                              ?? (sessions.Sum(s => s.Items.Count) >= TrainingPlan.MAX_TOTAL_ITEMS ? $"A plan has at most {TrainingPlan.MAX_TOTAL_ITEMS} drills in all." : null);
             if (refusal != null)
             {
                 problem.Text = refusal;

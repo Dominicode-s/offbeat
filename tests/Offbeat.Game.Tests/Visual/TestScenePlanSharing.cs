@@ -86,6 +86,14 @@ namespace Offbeat.Game.Tests.Visual
             AddUntilStep("explained", () => screen.Message == "Couldn't fetch it: No plan has that code.");
         }
 
+        [Test]
+        public void TestFreeNames()
+        {
+            AddAssert("free as is", () => TrainingScreen.FreeName("Mine", _ => false) == "Mine");
+            AddAssert("numbered", () => TrainingScreen.FreeName("Mine", n => n is "Mine" or "Mine (2)") == "Mine (3)");
+            AddAssert("kept to 60", () => TrainingScreen.FreeName(new string('x', 60), n => n.Length == 60 && !n.Contains('(')) == new string('x', 56) + " (2)");
+        }
+
         [TearDownSteps]
         public void TearDownSteps() => AddStep("clean up", () =>
         {
