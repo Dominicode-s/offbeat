@@ -19,7 +19,10 @@ namespace Offbeat.Game.Drills
     /// <param name="Metronome">Clicks on every beat (the count-in always clicks).</param>
     /// <param name="HitSounds">A sound on every tap.</param>
     /// <param name="Keys">The tapping keys.</param>
-    /// <param name="OffsetNanos">The player's audio offset to judge with (their offset test's mean hit error); 0 for none.</param>
+    /// <param name="OffsetNanos">
+    /// The player's audio offset (their offset test's mean hit error); 0 for none. Notes are both drawn and judged this much
+    /// behind the sound card, so they reach the line as the click is heard, as in osu! with that offset set.
+    /// </param>
     public sealed record DrillSettings(double OverallDifficulty, bool Metronome, bool HitSounds, DrillKeys Keys, long OffsetNanos = 0)
     {
         public static readonly DrillSettings DEFAULT = new DrillSettings(8, true, true, DrillKeys.DEFAULT);

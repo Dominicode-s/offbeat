@@ -16,14 +16,15 @@ namespace Offbeat.Game.Tests.Visual
         private OffsetResults results = null!;
 
         /// <summary>A finished session for a player who taps <paramref name="meanMs"/> late with the given spread.</summary>
-        private static OffsetTestSession play(OffsetTestMode mode, double meanMs, double sdMs, Func<int, double>? drift = null)
+        private static OffsetTestSession play(OffsetTestMode mode, double meanMs, double sdMs, Func<int, double>? drift = null, double bpm = 120)
         {
-            var session = new OffsetTestSession(mode, 120);
+            var session = new OffsetTestSession(mode, bpm);
+            long interval = (long)(60e9 / bpm);
             var random = new Random(7);
 
             for (int beat = 0; !session.IsComplete && beat < 500; beat++)
             {
-                long beatTime = 2_000_000_000L + beat * 500_000_000L;
+                long beatTime = 2_000_000_000L + beat * interval;
                 double z = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Sin(2 * Math.PI * random.NextDouble());
                 double errorMs = meanMs + (drift?.Invoke(beat) ?? 0) + z * sdMs;
                 session.Add(beatTime + (long)(errorMs * 1e6), beat, beatTime);
@@ -88,6 +89,23 @@ namespace Offbeat.Game.Tests.Visual
             show(play(OffsetTestMode.Audio, meanMs: 240, sdMs: 10));
             AddAssert("not reliable", () => !results.IsReliable);
             AddAssert("explains", () => results.Notes.Any(n => n.Contains("Bluetooth")));
+            AddAssert("suggests 60 BPM", () => results.Notes.Any(n => n.Contains("at 60 BPM")));
+        }
+
+        [Test]
+        public void TestWirelessDelayAtTheSlowestTempo()
+        {
+            show(play(OffsetTestMode.Audio, meanMs: 240, sdMs: 10, bpm: 60));
+            AddAssert("reliable", () => results.IsReliable);
+        }
+
+        [Test]
+        public void TestTooLargeEvenAtTheSlowestTempo()
+        {
+            show(play(OffsetTestMode.Audio, meanMs: 295, sdMs: 10, bpm: 60));
+            AddAssert("not reliable", () => !results.IsReliable);
+            AddAssert("doesn't suggest the tempo it was already at", () => !results.Notes.Any(n => n.Contains("at 60 BPM")));
+            AddAssert("explains", () => results.Notes.Any(n => n.Contains("osu!'s offset can make up for")));
         }
 
         [Test]

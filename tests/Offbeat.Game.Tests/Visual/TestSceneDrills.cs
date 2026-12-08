@@ -221,10 +221,11 @@ namespace Offbeat.Game.Tests.Visual
             });
         }
 
-        [TestCase(20, "{a}", true)] // reliable, on the same output: used
-        [TestCase(200, "{a}", false)] // nearly half a beat at 120 BPM: not reliable
-        [TestCase(20, "{b}", false)] // measured on another output
-        public void TestOffsetIsOnlyUsedWhenItApplies(double meanMs, string outputId, bool used)
+        [TestCase(20, "{a}", true, 120)] // reliable, on the same output: used
+        [TestCase(200, "{a}", false, 120)] // nearly half a beat at 120 BPM: not reliable
+        [TestCase(250, "{a}", true, 60)] // wireless headphones, measured at 60 BPM: used
+        [TestCase(20, "{b}", false, 120)] // measured on another output
+        public void TestOffsetIsOnlyUsedWhenItApplies(double meanMs, string outputId, bool used, double bpm)
         {
             DrillsScreen screen = null!;
             TempDatabase temp = null!;
@@ -233,7 +234,7 @@ namespace Offbeat.Game.Tests.Visual
             {
                 temp = new TempDatabase();
                 var profiles = new ProfileStore(temp.Database);
-                profiles.Save(profiles.Current(), TempDatabase.Finished(Core.Scoring.OffsetTestMode.Audio, meanMs), new AudioDeviceIdentity("{a}", "Headphones"));
+                profiles.Save(profiles.Current(), TempDatabase.Finished(Core.Scoring.OffsetTestMode.Audio, meanMs, bpm), new AudioDeviceIdentity("{a}", "Headphones"));
                 var monitor = new AudioOutputMonitor(poll: false);
                 monitor.Current.Value = new AudioDeviceIdentity(outputId, outputId == "{a}" ? "Headphones" : "Speakers");
 
@@ -249,6 +250,13 @@ namespace Offbeat.Game.Tests.Visual
             });
             AddUntilStep("loaded", () => screen.IsLoaded);
             AddAssert(used ? "used" : "not used", () => used ? System.Math.Abs(screen.OffsetNanos / 1e6 - meanMs) < 1.5 : screen.OffsetNanos == 0);
+
+            if (used)
+            {
+                AddStep("turn it off", () => screen.UseOffset = false);
+                AddAssert("not used", () => screen.OffsetNanos == 0);
+            }
+
             AddStep("clean up", () =>
             {
                 Child = new osu.Framework.Graphics.Containers.Container();
