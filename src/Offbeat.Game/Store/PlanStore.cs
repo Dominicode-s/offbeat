@@ -121,6 +121,7 @@ namespace Offbeat.Game.Store
 
             // Row ids can be reused, so its progress mustn't carry over to a later plan.
             Restart(entry.Key);
+            SetOverloads(entry.Key, false);
 
             if (ActiveKey == entry.Key)
                 database.SetSetting(active_setting, string.Empty);
@@ -166,6 +167,14 @@ namespace Offbeat.Game.Store
                 times.Add(DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(0)));
             return times;
         });
+
+        /// <summary>Whether the plan adjusts its tempo as you go (see <see cref="Overload"/>).</summary>
+        public bool Overloads(string key) => database.GetSetting("plan.overload." + key) == "1";
+
+        public void SetOverloads(string key, bool on) => database.SetSetting("plan.overload." + key, on ? "1" : string.Empty);
+
+        /// <summary>The tempo change for the plan's next session: 0 unless it adjusts as you go.</summary>
+        public int TempoAdjustment(string key) => Overloads(key) ? Overload.Adjustment(Done(key).Select(d => (d.TargetsMet, d.Targets))) : 0;
 
         /// <summary>The next session to do (past the last means the plan's finished).</summary>
         public int NextSession(string key)

@@ -103,6 +103,27 @@ namespace Offbeat.Game.Tests.Store
         }
 
         [Test]
+        public void TestTempoAdjustment()
+        {
+            var saved = plans.Save(Small(sessions: 4));
+            plans.RecordSession(saved.Key, 0, 1, 1);
+            plans.RecordSession(saved.Key, 1, 1, 1);
+            Assert.That(plans.TempoAdjustment(saved.Key), Is.Zero, "off unless chosen");
+
+            plans.SetOverloads(saved.Key, true);
+            Assert.That(plans.TempoAdjustment(saved.Key), Is.EqualTo(10));
+
+            plans.Restart(saved.Key);
+            Assert.That(plans.TempoAdjustment(saved.Key), Is.Zero, "starts again with the plan");
+            Assert.That(plans.Overloads(saved.Key), Is.True, "but stays chosen");
+
+            plans.Delete(saved);
+            var again = plans.Save(Small("Another"));
+            Assert.That(again.Key, Is.EqualTo(saved.Key));
+            Assert.That(plans.Overloads(again.Key), Is.False, "a new plan in the same row doesn't inherit it");
+        }
+
+        [Test]
         public void TestStarterPlansCantBeDeleted()
         {
             var starter = plans.All()[0];

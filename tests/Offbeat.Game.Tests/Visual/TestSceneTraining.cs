@@ -195,6 +195,33 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
+        public void TestTempoAdjustsAsYouGo()
+        {
+            AddStep("a plan with a target, followed", () =>
+            {
+                var plan = new TrainingPlan("Streams", "With a target.", new[] { "Day 1", "Day 2" }.Select(name => new PlanSession(name, new[]
+                {
+                    new PlanItem(new StreamDrill { Bpm = 180, Notes = 32 }, 1, new PlanTarget(150, null)),
+                })).ToArray());
+                var saved = plans.Save(plan);
+                plans.RecordSession(saved.Key, 0, 1, 1);
+                screen.Follow(saved);
+            });
+            AddAssert("off: as written", () => screen.Overload?.Current == false && text().Contains("Stream · 180 BPM"));
+            AddStep("turn it on", () => screen.Overload!.Current = true);
+            AddAssert("faster after a session that met its target", () => text().Contains("Tempo +5 BPM") && text().Contains("Stream · 185 BPM"));
+            AddStep("start", () => screen.StartNext());
+            AddAssert("played faster", () => runnerText().Contains("Stream · 185 BPM"));
+        }
+
+        [Test]
+        public void TestNoTempoChoiceWithoutTargets()
+        {
+            followSpeedPlan();
+            AddAssert("not offered", () => screen.Overload == null && !text().Contains("Adjust the tempo"));
+        }
+
+        [Test]
         public void TestReminderSettingsNeedATray()
         {
             AddAssert("no tray, no settings", () => screen.ReminderHour == null && !text().Contains("Daily reminder"));
