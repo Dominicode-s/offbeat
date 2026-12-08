@@ -1,10 +1,13 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Offbeat.Core.Training;
 using Offbeat.Game.Audio;
 using Offbeat.Game.Drills;
 using Offbeat.Game.Graphics;
+using Offbeat.Game.Online;
 using Offbeat.Game.Reminders;
 using Offbeat.Game.Shell;
 using Offbeat.Game.Store;
@@ -14,6 +17,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Logging;
+using osu.Framework.Platform;
 using osu.Framework.Screens;
 
 namespace Offbeat.Game.Screens
@@ -39,6 +43,21 @@ namespace Offbeat.Game.Screens
 
         [Resolved(CanBeNull = true)]
         private ReminderService? reminders { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private Account? account { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private Clipboard? clipboard { get; set; }
+
+        /// <summary>How the server's reached (tests swap it).</summary>
+        public Func<Uri, OnlineApi> Api { get; init; } = server => new OnlineApi(server);
+
+        private OffbeatTextBox importCode = null!;
+        private CancellationTokenSource? online;
+
+        /// <summary>What the last import or share said (for tests).</summary>
+        public string Message => message.Text.ToString();
 
         /// <summary>The reminder hour choice (-1 for off), shown when there's a tray icon to remind from.</summary>
         public Choice<int>? ReminderHour { get; private set; }
@@ -95,6 +114,23 @@ namespace Offbeat.Game.Screens
                             planList = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Full, Margin = new MarginPadding { Left = -16 } },
                             details = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical, Spacing = new osuTK.Vector2(0, 12) },
                             message = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
+                            new SpriteText { Text = "Import a plan", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                            new FillFlowContainer
+                            {
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new osuTK.Vector2(8, 0),
+                                Children = new Drawable[]
+                                {
+                                    importCode = new OffbeatTextBox
+                                    {
+                                        Width = 420,
+                                        Height = 36,
+                                        PlaceholderText = "A share code, or a published code like ABCD-2345",
+                                    },
+                                    new OffbeatButton("Import", () => Import(importCode.Text)) { Anchor = Anchor.CentreLeft, Origin = Anchor.CentreLeft },
+                                },
+                            },
                             reminderSettings(),
                         },
                     },
@@ -181,6 +217,9 @@ namespace Offbeat.Game.Screens
             actions.Add(new OffbeatButton(entry.IsStarter ? "Copy and change it" : "Change it", () => OpenEditor(entry)));
             if (!entry.IsStarter)
                 actions.Add(new OffbeatButton("Delete it", () => delete(entry)));
+            actions.Add(new OffbeatButton("Copy share code", () => CopyShareCode(entry)));
+            if (account?.State.Value == AccountState.SignedIn)
+                actions.Add(new OffbeatButton("Publish", () => Publish(entry)));
             if (next > 0)
                 actions.Add(new OffbeatButton("Start it again", () => restart(entry)));
             details.Add(actions);
@@ -241,6 +280,162 @@ namespace Offbeat.Game.Screens
                     });
                 }
             }
+        }
+
+        /// <summary>Copies the plan's share code (the whole plan, to paste anywhere).</summary>
+        public void CopyShareCode(PlanEntry entry)
+        {
+            clipboard?.SetText(PlanShare.Encode(entry.Plan));
+            message.Text = "Share code copied. Paste it into Import a plan on another Offbeat.";
+        }
+
+        /// <summary>Publishes the plan to the server, giving a short code anyone can import it with.</summary>
+        public void Publish(PlanEntry entry)
+        {
+            if (account?.Server is not Uri server || account.SessionToken is not string session)
+            {
+                message.Text = "Sign in to publish plans.";
+                return;
+            }
+
+            var token = restartOnline();
+            message.Text = "Publishing…";
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var client = Api(server);
+                    var published = await client.PublishPlanAsync(session, entry.Plan, token).ConfigureAwait(false);
+                    Schedule(() =>
+                    {
+                        if (token.IsCancellationRequested)
+                            return;
+                        string code = Pretty(published.Code);
+                        clipboard?.SetText(code);
+                        message.Text = $"Published as {code} (copied). Anyone can import it with that code.";
+                    });
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                }
+                catch (OnlineException e)
+                {
+                    Schedule(() =>
+                    {
+                        if (!token.IsCancellationRequested)
+                            message.Text = "Couldn't publish: " + e.Message;
+                    });
+                }
+            }, CancellationToken.None);
+        }
+
+        /// <summary>Imports a plan from a share code, or a published code (fetched from the server), as one of your own.</summary>
+        public void Import(string text)
+        {
+            text = text?.Trim() ?? string.Empty;
+            if (text.Length == 0)
+            {
+                message.Text = "Paste a share code or a published code first.";
+                return;
+            }
+
+            if (PlanShare.IsPublishedCode(text, out string code))
+            {
+                if (account?.Server is not Uri server)
+                {
+                    message.Text = "Published codes come from the Offbeat server: set one up under Account.";
+                    return;
+                }
+
+                var token = restartOnline();
+                message.Text = "Fetching…";
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var client = Api(server);
+                        var shared = await client.SharedPlanAsync(code, token).ConfigureAwait(false);
+                        var plan = shared.ReadPlan();
+                        Schedule(() =>
+                        {
+                            if (!token.IsCancellationRequested)
+                                keepImported(plan, $" (by {shared.Author})");
+                        });
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                    }
+                    catch (Exception e) when (e is OnlineException or FormatException)
+                    {
+                        Schedule(() =>
+                        {
+                            if (!token.IsCancellationRequested)
+                                message.Text = (e is FormatException ? "That plan can't be used here: " : "Couldn't fetch it: ") + e.Message;
+                        });
+                    }
+                }, CancellationToken.None);
+                return;
+            }
+
+            try
+            {
+                keepImported(PlanShare.Decode(text), string.Empty);
+            }
+            catch (FormatException e)
+            {
+                message.Text = e.Message;
+            }
+        }
+
+        /// <summary>A published code as shown: ABCD-2345.</summary>
+        public static string Pretty(string code) => code.Length == PlanShare.PUBLISHED_LENGTH ? code[..4] + "-" + code[4..] : code;
+
+        /// <summary>A name for an imported plan that isn't taken: "Name", else "Name (2)", "Name (3)"…</summary>
+        public static string FreeName(string name, Func<string, bool> taken)
+        {
+            if (!taken(name))
+                return name;
+
+            for (int n = 2; ; n++)
+            {
+                string suffix = $" ({n.ToString(CultureInfo.InvariantCulture)})";
+                string candidate = name[..Math.Min(name.Length, 60 - suffix.Length)] + suffix;
+                if (!taken(candidate))
+                    return candidate;
+            }
+        }
+
+        private void keepImported(TrainingPlan plan, string from)
+        {
+            if (plans?.IsAvailable != true)
+            {
+                message.Text = "Plans can't be saved this session.";
+                return;
+            }
+
+            var names = plans.All().Select(p => p.Plan.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var named = plan with { Name = FreeName(plan.Name, names.Contains) };
+
+            try
+            {
+                var saved = plans.Save(named);
+                importCode.Text = string.Empty;
+                Selected = saved;
+                refresh();
+                message.Text = $"Imported {named.Name}{from}.";
+            }
+            catch (Exception e) when (e is ArgumentException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+            {
+                Logger.Error(e, "Couldn't import a plan.");
+                message.Text = "Couldn't save the imported plan.";
+            }
+        }
+
+        private CancellationToken restartOnline()
+        {
+            online?.Cancel();
+            online = new CancellationTokenSource();
+            return online.Token;
         }
 
         /// <summary>Whether a plan has targets on drills whose tempo can move: only then is adjusting offered.</summary>
@@ -413,6 +608,7 @@ namespace Offbeat.Game.Screens
         {
             Runner?.Player?.Stop();
             shell?.InputLocked = false;
+            online?.Cancel();
             return base.OnExiting(e);
         }
     }

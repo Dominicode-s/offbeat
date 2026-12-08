@@ -94,6 +94,7 @@ namespace Offbeat.Server
             Runs.RunEndpoints.Map(app);
             Boards.BoardEndpoints.Map(app);
             Challenges.Weekly.Map(app);
+            Plans.PlanEndpoints.Map(app);
 
             app.MapGet("/healthz", async (NpgsqlDataSource database) =>
             {

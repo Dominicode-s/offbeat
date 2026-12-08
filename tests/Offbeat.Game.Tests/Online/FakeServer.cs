@@ -51,6 +51,12 @@ namespace Offbeat.Game.Tests.Online
         /// <summary>Players followed via the API.</summary>
         public System.Collections.Generic.HashSet<long> Following { get; } = new System.Collections.Generic.HashSet<long>();
 
+        /// <summary>The code plans are published under.</summary>
+        public const string PLAN_CODE = "ABCD2345";
+
+        /// <summary>The last plan published (its JSON), which is also what fetching <see cref="PLAN_CODE"/> returns.</summary>
+        public string? PublishedPlan { get; set; }
+
         /// <summary>The last leaderboard query string.</summary>
         public string? LastBoardQuery { get; private set; }
 
@@ -103,6 +109,16 @@ namespace Offbeat.Game.Tests.Online
                     else
                         Following.Remove(id);
                     return new HttpResponseMessage(HttpStatusCode.NoContent);
+
+                case "/v1/plans" when request.Method == HttpMethod.Post:
+                    PublishedPlan = JsonDocument.Parse(body).RootElement.GetProperty("plan").GetRawText();
+                    return json(HttpStatusCode.OK, $$"""{"code":"{{PLAN_CODE}}"}""");
+
+                case "/v1/plans/" + PLAN_CODE when PublishedPlan != null:
+                    return json(HttpStatusCode.OK, $$"""{"code":"{{PLAN_CODE}}","plan":{{PublishedPlan}},"author":"peppy","publishedAt":"2026-12-08T10:00:00Z"}""");
+
+                case var plan when plan.StartsWith("/v1/plans/", StringComparison.Ordinal):
+                    return json(HttpStatusCode.NotFound, "{\"title\":\"Not Found\",\"status\":404,\"detail\":\"No plan has that code.\"}");
 
                 case "/v1/me":
                     return MeStatus == HttpStatusCode.OK ? json(HttpStatusCode.OK, ME) : new HttpResponseMessage(MeStatus);

@@ -48,6 +48,15 @@ namespace Offbeat.Game.Online
     public sealed record SubmittedRun(long RunId, string Status, IReadOnlyList<string> Flags, double Accuracy, double UnstableRate, double TapsPerSecond, double TopBpm);
 
     /// <summary>The server couldn't be used: unreachable, refused, or answered something unexpected.</summary>
+    public sealed record PublishedPlanInfo(string Code);
+
+    /// <summary>A published plan as the server gives it: read it with <see cref="ReadPlan"/>, which checks it.</summary>
+    public sealed record SharedPlanInfo(string Code, System.Text.Json.JsonElement Plan, string Author, DateTimeOffset PublishedAt)
+    {
+        /// <exception cref="FormatException">It isn't a plan this Offbeat can use.</exception>
+        public Offbeat.Core.Training.TrainingPlan ReadPlan() => Offbeat.Core.Training.PlanJson.Deserialize(Plan.GetRawText());
+    }
+
     public sealed class OnlineException : Exception
     {
         public OnlineException(string message, Exception? inner = null)
@@ -174,6 +183,22 @@ namespace Offbeat.Game.Online
             }
         }
 
+        /// <summary>Publishes a plan, returning its short code.</summary>
+        public Task<PublishedPlanInfo> PublishPlanAsync(string session, Offbeat.Core.Training.TrainingPlan plan, CancellationToken cancellation)
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(Offbeat.Core.Training.PlanJson.Serialize(plan));
+            var request = new HttpRequestMessage(HttpMethod.Post, "v1/plans")
+            {
+                Content = JsonContent.Create(new PublishBody(json.RootElement.Clone()), OnlineJsonContext.Default.PublishBody),
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session);
+            return send(request, OnlineJsonContext.Default.PublishedPlanInfo, cancellation);
+        }
+
+        /// <summary>A published plan, by its code.</summary>
+        public Task<SharedPlanInfo> SharedPlanAsync(string code, CancellationToken cancellation) =>
+            send(new HttpRequestMessage(HttpMethod.Get, $"v1/plans/{Uri.EscapeDataString(code)}"), OnlineJsonContext.Default.SharedPlanInfo, cancellation);
+
         public Task<Player> MeAsync(string session, CancellationToken cancellation)
         {
             var request = new HttpRequestMessage(HttpMethod.Get, "v1/me");
@@ -259,6 +284,8 @@ namespace Offbeat.Game.Online
 
     internal sealed record CompleteBody(string LoginId, string Code);
 
+    internal sealed record PublishBody(System.Text.Json.JsonElement Plan);
+
     internal sealed record SubmitBody(long DrillId, double OverallDifficulty, bool Completed, string ClientVersion, string Log);
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
@@ -266,6 +293,9 @@ namespace Offbeat.Game.Online
     [JsonSerializable(typeof(SignInStart))]
     [JsonSerializable(typeof(SignInComplete))]
     [JsonSerializable(typeof(StartBody))]
+    [JsonSerializable(typeof(PublishBody))]
+    [JsonSerializable(typeof(PublishedPlanInfo))]
+    [JsonSerializable(typeof(SharedPlanInfo))]
     [JsonSerializable(typeof(CompleteBody))]
     [JsonSerializable(typeof(SubmitBody))]
     [JsonSerializable(typeof(SubmittedRun))]
