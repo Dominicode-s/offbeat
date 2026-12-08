@@ -37,6 +37,7 @@ dotnet publish src/Offbeat.Desktop -c Release -r win-x64 -o dist
 | `src/Offbeat.Desktop` | Windows entry point and platform code |
 | `src/Offbeat.Resources` | Embedded fonts, sounds and textures |
 | `tests/Offbeat.Core.Tests` | Unit tests for Core |
+| `tests/Offbeat.Desktop.Tests` | Raw Input parsing and live Windows input tests |
 | `tests/Offbeat.Game.Tests` | Visual tests |
 
 ## License

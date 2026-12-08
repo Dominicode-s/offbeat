@@ -1,17 +1,48 @@
+using System.Linq;
+using Offbeat.Core.Input;
+using Offbeat.Game.Input;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
+using osu.Framework.Input.Handlers.Mouse;
+using osu.Framework.Platform;
 using osu.Framework.Screens;
 
 namespace Offbeat.Game
 {
     public partial class OffbeatGame : OffbeatGameBase
     {
+        private readonly TimedInputPump timedInput;
         private ScreenStack screenStack = null!;
+        private DependencyContainer dependencies = null!;
+
+        public OffbeatGame()
+            : this(NullTimedInputSource.INSTANCE)
+        {
+        }
+
+        public OffbeatGame(ITimedInputSource timedInput)
+        {
+            this.timedInput = new TimedInputPump(timedInput);
+        }
+
+        protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent)
+        {
+            dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
+            dependencies.Cache(timedInput);
+            return dependencies;
+        }
 
         [BackgroundDependencyLoader]
-        private void load()
+        private void load(GameHost host)
         {
+            // SDL's relative mouse mode registers its own Raw Input mouse handler, which would take the
+            // process's mouse registration away from the precise input listener. Offbeat never needs
+            // relative mouse movement, so keep it off.
+            foreach (var mouse in host.AvailableInputHandlers.OfType<MouseHandler>())
+                mouse.UseRelativeMode.Value = false;
+
             Child = screenStack = new ScreenStack { RelativeSizeAxes = Axes.Both };
+            Add(timedInput);
         }
 
         protected override void LoadComplete()

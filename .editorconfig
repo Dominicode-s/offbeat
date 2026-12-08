@@ -200,3 +200,6 @@ dotnet_diagnostic.IDE0052.severity = silent
 dotnet_diagnostic.IDE0067.severity = none
 dotnet_diagnostic.IDE0068.severity = none
 dotnet_diagnostic.IDE0069.severity = none
+[*.cs]
+# The project follows osu-framework naming (UPPER_CASE public constants), which CA1707 rejects.
+dotnet_diagnostic.CA1707.severity = none

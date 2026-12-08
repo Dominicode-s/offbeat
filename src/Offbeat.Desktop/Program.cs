@@ -1,5 +1,10 @@
+using System;
+using System.Runtime;
+using Offbeat.Core.Input;
+using Offbeat.Desktop.Input;
 using Offbeat.Game;
 using osu.Framework;
+using osu.Framework.Logging;
 using osu.Framework.Platform;
 
 namespace Offbeat.Desktop
@@ -8,11 +13,42 @@ namespace Offbeat.Desktop
     {
         public static void Main()
         {
+            // osu-framework turns on SDL's Raw Input keyboard, which would compete with our own listener
+            // for the process's single keyboard registration. Environment variables override SDL hints
+            // set at normal priority, so this keeps SDL on ordinary key messages. Must run before SDL loads.
+            Environment.SetEnvironmentVariable("SDL_WINDOWS_RAW_KEYBOARD", "0");
+
+            // Input timestamps are taken in managed code, so a blocking garbage collection can delay them.
+            // Avoid blocking gen2 collections where possible.
+            GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
+
             // FriendlyGameName is the window title and SDL's app name (shown by Windows in places such as
             // the volume mixer). Without it the framework uses its own name.
             using GameHost host = Host.GetSuitableDesktopHost(@"Offbeat", new HostOptions { FriendlyGameName = "Offbeat" });
-            using OffbeatGame game = new OffbeatGame();
+
+            using RawInputListener? listener = startInput();
+            using OffbeatGame game = new OffbeatGame(listener ?? (ITimedInputSource)NullTimedInputSource.INSTANCE);
             host.Run(game);
+
+            if (listener != null && OperatingSystem.IsWindows())
+                Logger.Log($"Precise input on exit: {listener.Stats}; GC latency mode {GCSettings.LatencyMode}");
+        }
+
+        private static RawInputListener? startInput()
+        {
+            if (!OperatingSystem.IsWindows())
+                return null;
+
+            try
+            {
+                return RawInputListener.Start(new RawInputOptions { Log = message => Logger.Log(message, level: LogLevel.Important) });
+            }
+            catch (Exception e) when (e is InvalidOperationException or PlatformNotSupportedException)
+            {
+                // The app still works on framework input; timing-critical features will report it.
+                Logger.Error(e, "Precise input is unavailable.");
+                return null;
+            }
         }
     }
 }

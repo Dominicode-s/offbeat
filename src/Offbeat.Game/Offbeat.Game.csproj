@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="..\Offbeat.Core\Offbeat.Core.csproj" />
     <ProjectReference Include="..\Offbeat.Resources\Offbeat.Resources.csproj" />
   </ItemGroup>
   <ItemGroup>
