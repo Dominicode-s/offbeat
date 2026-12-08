@@ -228,8 +228,13 @@ namespace Offbeat.Game.Screens
                     var run = await submissions.FetchGhostAsync(drill, runId, token).ConfigureAwait(false);
                     Schedule(() =>
                     {
-                        if (token.IsCancellationRequested || Ranked != drill)
+                        if (token.IsCancellationRequested)
                             return;
+                        if (Ranked != drill)
+                        {
+                            ghostNote.Text = string.Empty;
+                            return;
+                        }
                         boardGhost = (new Ghost(run, player), drill);
                         ghostNote.Text = $"Racing {player}'s run from the leaderboard.";
                     });
@@ -242,7 +247,7 @@ namespace Offbeat.Game.Screens
                     Schedule(() =>
                     {
                         if (!token.IsCancellationRequested)
-                            ghostNote.Text = $"Couldn't get {player}'s run: {e.Message}";
+                            ghostNote.Text = e is ArgumentException ? $"{player}'s run can't be read by this version of Offbeat." : $"Couldn't get {player}'s run: {e.Message}";
                     });
                 }
             }, CancellationToken.None);
@@ -262,7 +267,7 @@ namespace Offbeat.Game.Screens
             {
                 return runs.PersonalBest(spec, overallDifficulty) is StoredRun best && runs.Load(best.Id) is DrillRun run ? new Ghost(run, "your best") : null;
             }
-            catch (Exception e) when (e is FormatException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+            catch (Exception e) when (e is FormatException or ArgumentException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
             {
                 Logger.Error(e, "Couldn't load the best run to race.");
                 return null;

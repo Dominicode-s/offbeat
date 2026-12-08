@@ -55,7 +55,7 @@ namespace Offbeat.Server.Runs
         public static void Map(IEndpointRouteBuilder app)
         {
             app.MapGet("/v1/drills/ranked", ranked).RequireRateLimiting(RateLimits.READS);
-            app.MapGet("/v1/runs/{runId:long}/log", log).RequireRateLimiting(RateLimits.READS);
+            app.MapGet("/v1/runs/{runId:long}/log", log).RequireRateLimiting(RateLimits.LOGS);
             app.MapPost("/v1/runs", submit).RequireRateLimiting(RateLimits.RUNS).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2 * MAX_LOG_BYTES));
         }
 
@@ -85,22 +85,85 @@ namespace Offbeat.Server.Runs
         }
 
         /// <summary>
-        /// A run that's on a leaderboard (finished, shown, its player not banned): its taps, to race. A copy submitted by
-        /// another account is caught by the duplicate-log check.
+        /// A run that's on a leaderboard (its player's best there, finished, shown, the player not banned): its taps, to
+        /// race. It's marked as handed out, and later submissions are checked against it for copies (see <see cref="copiedFrom"/>).
         /// </summary>
         private static async Task<IResult> log(long runId, NpgsqlDataSource database, CancellationToken cancellation)
         {
-            await using var command = database.CreateCommand("""
-                SELECT r.drill_id, u.username, r.od, r.completed, r.log FROM runs r JOIN users u ON u.id = r.user_id
-                WHERE r.id = $1 AND r.status = 'ok' AND r.completed AND NOT u.banned
+            long drillId;
+            string order;
+            await using (var drill = database.CreateCommand("SELECT r.drill_id, d.spec::text FROM runs r JOIN drills d ON d.id = r.drill_id WHERE r.id = $1"))
+            {
+                drill.Parameters.Add(new NpgsqlParameter { Value = runId });
+                await using var reader = await drill.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+                if (!await reader.ReadAsync(cancellation).ConfigureAwait(false))
+                    return Results.Problem("That run isn't on a leaderboard.", statusCode: StatusCodes.Status404NotFound);
+                drillId = reader.GetInt64(0);
+                using var spec = JsonDocument.Parse(reader.GetString(1));
+                order = Boards.BoardEndpoints.OrderFor(spec.RootElement);
+            }
+
+            // The board's own rule for each player's best (the ORDER BY is fixed SQL from a whitelist, never input).
+            await using var command = database.CreateCommand($"""
+                WITH eligible AS (
+                    SELECT r.* FROM runs r JOIN users u ON u.id = r.user_id
+                    WHERE r.drill_id = $2 AND r.status = 'ok' AND r.completed AND NOT u.banned
+                ),
+                best AS (
+                    SELECT DISTINCT ON (user_id) id FROM eligible ORDER BY user_id, {order}
+                )
+                UPDATE runs r SET log_served = true FROM users u
+                WHERE r.id = $1 AND r.id IN (SELECT id FROM best) AND u.id = r.user_id
+                RETURNING r.drill_id, u.username, r.od, r.completed, r.log
                 """);
             command.Parameters.Add(new NpgsqlParameter { Value = runId });
-            await using var reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
-            if (!await reader.ReadAsync(cancellation).ConfigureAwait(false))
+            command.Parameters.Add(new NpgsqlParameter { Value = drillId });
+            await using var row = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+            if (!await row.ReadAsync(cancellation).ConfigureAwait(false))
                 return Results.Problem("That run isn't on a leaderboard.", statusCode: StatusCodes.Status404NotFound);
 
-            return Results.Ok(new RunLog(runId, reader.GetInt64(0), reader.GetString(1), reader.GetDouble(2), reader.GetBoolean(3),
-                Convert.ToBase64String(reader.GetFieldValue<byte[]>(4))));
+            return Results.Ok(new RunLog(runId, row.GetInt64(0), row.GetString(1), row.GetDouble(2), row.GetBoolean(3),
+                Convert.ToBase64String(row.GetFieldValue<byte[]>(4))));
+        }
+
+        /// <summary>Handed-out logs compared with each new run: the top of the board, where a copy would be worth making.</summary>
+        public const int COPY_CHECK_RUNS = 50;
+
+        /// <summary>
+        /// Whether <paramref name="run"/> looks copied from another player's handed-out log (its timing following that log's
+        /// too closely, even with noise added or every tap moved).
+        /// </summary>
+        private static async Task<bool> copiedFrom(DrillRun run, long drillId, long playerId, NpgsqlConnection connection, NpgsqlTransaction transaction,
+                                                   CancellationToken cancellation)
+        {
+            using var specJson = JsonDocument.Parse(DrillJson.Serialize(run.Spec));
+            string order = Boards.BoardEndpoints.OrderFor(specJson.RootElement);
+
+            await using var command = new NpgsqlCommand($"""
+                SELECT r.od, r.completed, r.log FROM runs r
+                WHERE r.drill_id = $1 AND r.user_id <> $2 AND r.log_served AND r.status = 'ok' AND r.completed
+                ORDER BY {order} LIMIT {COPY_CHECK_RUNS}
+                """, connection, transaction);
+            command.Parameters.Add(new NpgsqlParameter { Value = drillId });
+            command.Parameters.Add(new NpgsqlParameter { Value = playerId });
+            await using var reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellation).ConfigureAwait(false))
+            {
+                DrillRun other;
+                try
+                {
+                    other = DrillLog.Rescore(run.Spec, reader.GetDouble(0), DrillLog.Read(reader.GetFieldValue<byte[]>(2)), reader.GetBoolean(1));
+                }
+                catch (FormatException)
+                {
+                    continue;
+                }
+
+                if (Plausibility.Resemblance(run, other) > Plausibility.MAX_RESEMBLANCE)
+                    return true;
+            }
+
+            return false;
         }
 
         private static async Task<IResult> submit(RunSubmission submission, HttpContext context, NpgsqlDataSource database, IOptions<ServerOptions> options,
@@ -189,6 +252,9 @@ namespace Offbeat.Server.Runs
                         flags.Add("replay");
                 }
             }
+
+            if (!flags.Contains("replay") && await copiedFrom(run, submission.DrillId, player.Id, connection, transaction, cancellation).ConfigureAwait(false))
+                flags.Add("copied");
 
             string status = flags.Count > 0 ? "flagged" : "ok";
             long runId;

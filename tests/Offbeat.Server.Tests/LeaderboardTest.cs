@@ -105,6 +105,8 @@ namespace Offbeat.Server.Tests
                 return client;
             }
 
+            public Task<long> ScalarAsync(string sql) => scalarAsync(sql);
+
             private async Task<long> scalarAsync(string sql)
             {
                 await using var connection = new NpgsqlConnection(db.ConnectionString);
@@ -128,6 +130,7 @@ namespace Offbeat.Server.Tests
             await using var world = await World.CreateAsync();
             long a = await world.PlayerAsync("a"), banned = await world.PlayerAsync("banned", banned: true);
             long shown = await world.RunAsync(a, world.StreamDrill, accuracy: 0.97);
+            long worse = await world.RunAsync(a, world.StreamDrill, accuracy: 0.90);
             long flagged = await world.RunAsync(a, world.StreamDrill, status: "flagged");
             long stopped = await world.RunAsync(a, world.StreamDrill, completed: false);
             long theirs = await world.RunAsync(banned, world.StreamDrill);
@@ -136,7 +139,9 @@ namespace Offbeat.Server.Tests
             var log = await client.GetFromJsonAsync<Offbeat.Server.Runs.RunLog>($"/v1/runs/{shown}/log");
             Assert.That(log, Is.EqualTo(new Offbeat.Server.Runs.RunLog(shown, world.StreamDrill, "a", 8, true, "AA==")));
 
-            foreach (long hidden in new[] { flagged, stopped, theirs, 999_999 })
+            Assert.That(await world.ScalarAsync($"SELECT log_served::int FROM runs WHERE id = {shown}"), Is.EqualTo(1), "marked as handed out");
+
+            foreach (long hidden in new[] { worse, flagged, stopped, theirs, 999_999 })
                 Assert.That((await client.GetAsync($"/v1/runs/{hidden}/log")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), $"run {hidden}");
         }
 

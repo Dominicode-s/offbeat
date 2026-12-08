@@ -69,7 +69,7 @@ Windows Credential Manager. Starting sign-ins is limited to 10 a minute per addr
 | `POST /v1/auth/complete` | `{loginId, code}` → `{sessionToken, player}`, once. |
 | `GET /v1/me` | The signed-in player (`Authorization: Bearer {token}`). |
 | `POST /v1/auth/logout` | Ends the session. |
-| `GET /v1/runs/{id}/log` | A leaderboard run's tap log `{runId, drillId, player, overallDifficulty, completed, log}`, to race as a ghost. Only finished, shown runs of players who aren't banned. |
+| `GET /v1/runs/{id}/log` | A leaderboard run's tap log `{runId, drillId, player, overallDifficulty, completed, log}`, to race as a ghost: only a player's best on the board (finished, shown, not banned); 20 a minute per address. The run is marked as handed out, and new submissions are compared with the top 50 handed-out runs of their drill: one whose timing follows another player's too closely (`Plausibility.MAX_RESEMBLANCE`) is flagged `copied`. |
 | `POST /v1/plans` | `{plan}` (a training plan as Offbeat writes it) → `{code}`. Signed in; checked and stored without drill seeds; 20 a day per player. |
 | `GET /v1/plans/{code}` | `{code, plan, author, publishedAt}`. Codes are 8 characters (dashes, spaces and case ignored). Hidden plans and banned players' plans aren't served. |
 

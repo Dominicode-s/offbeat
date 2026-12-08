@@ -14,6 +14,7 @@ namespace Offbeat.Server
         public const string AUTH_POLL = "auth-poll";
         public const string RUNS = "runs";
         public const string READS = "reads";
+        public const string LOGS = "logs";
 
         /// <summary>Submissions an hour from one address: several players sharing a connection, playing flat out.</summary>
         public const int RUNS_PER_ADDRESS_PER_HOUR = 600;
@@ -29,6 +30,9 @@ namespace Offbeat.Server
 
             // Leaderboards and following: plenty for browsing, not for scraping or hammering the database.
             o.AddPolicy(READS, context => perAddress(context, 240));
+
+            // Run logs are the largest answers: enough to race, not to scrape every run.
+            o.AddPolicy(LOGS, context => perAddress(context, 20));
 
             // Submissions: per address here (a made-up header can't make a new bucket); per player is checked in the endpoint.
             o.AddPolicy(RUNS, context => RateLimitPartition.GetFixedWindowLimiter(
