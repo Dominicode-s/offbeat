@@ -99,6 +99,27 @@ namespace Offbeat.Game.Store
             ALTER TABLE drill_runs ADD COLUMN ranked_server TEXT;
             ALTER TABLE drill_runs ADD COLUMN submission TEXT;
             """,
+
+            // 6: training plans (your own; the starter plans are built in) and the sessions done of each.
+            """
+            CREATE TABLE plans (
+                id         INTEGER PRIMARY KEY,
+                name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                plan       TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            ) STRICT;
+
+            CREATE TABLE plan_sessions (
+                id            INTEGER PRIMARY KEY,
+                plan_key      TEXT NOT NULL,
+                session_index INTEGER NOT NULL,
+                completed_at  INTEGER NOT NULL,
+                targets_met   INTEGER NOT NULL,
+                targets       INTEGER NOT NULL
+            ) STRICT;
+
+            CREATE INDEX plan_sessions_by_plan ON plan_sessions (plan_key, completed_at);
+            """,
         };
     }
 }
