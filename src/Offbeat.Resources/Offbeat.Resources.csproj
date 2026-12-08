@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <EmbeddedResource Include="Fonts\**\*" />
+    <!-- Licence and notes ship as files next to the exe (see Offbeat.Desktop), not inside the DLL. -->
+    <EmbeddedResource Include="Fonts\**\*" Exclude="Fonts\**\*.txt;Fonts\**\*.md" />
     <EmbeddedResource Include="Samples\**\*" />
     <EmbeddedResource Include="Textures\**\*" />
     <EmbeddedResource Include="Tracks\**\*" />

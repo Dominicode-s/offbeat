@@ -30,6 +30,9 @@ namespace Offbeat.Game.Input
 
         public TimedInputStats Stats => source.Stats;
 
+        /// <summary>Whether a precise (raw input) source is active, rather than the null fallback.</summary>
+        public bool IsPrecise => source is not NullTimedInputSource;
+
         protected override void Update()
         {
             base.Update();

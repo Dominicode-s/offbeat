@@ -37,7 +37,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: offbeat-win-x64
-          path: dist/Offbeat.exe
+          path: |
+            dist/Offbeat.exe
+            dist/licenses/
           if-no-files-found: error
 
   audit:

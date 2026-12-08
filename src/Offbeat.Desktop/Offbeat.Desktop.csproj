@@ -21,6 +21,14 @@
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
   </PropertyGroup>
 
+  <ItemGroup Label="Licences">
+    <!-- The SIL Open Font License requires the fonts' licence to travel with every copy, viewable by the user:
+         a plain file next to the exe, outside the single-file bundle. -->
+    <None Include="..\Offbeat.Resources\Fonts\LICENSE.txt" Link="licenses\fonts-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="..\Offbeat.Resources\Fonts\README.md" Link="licenses\fonts.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="..\..\LICENSE" Link="licenses\offbeat-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
   <ItemGroup Label="Project References">
     <ProjectReference Include="..\Offbeat.Game\Offbeat.Game.csproj" />
   </ItemGroup>
