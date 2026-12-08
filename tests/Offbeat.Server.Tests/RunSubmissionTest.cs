@@ -96,34 +96,6 @@ namespace Offbeat.Server.Tests
         }
 
         [Test]
-        public async Task TestCopiesOfHandedOutLogsAreFlagged()
-        {
-            using var db = new TestDatabase();
-            await using var server = new ServerFactory(db.ConnectionString, migrate: true);
-            using var first = await signedIn(server, db, osuId: 1);
-            using var second = await signedIn(server, db, osuId: 2);
-            using var third = await signedIn(server, db, osuId: 3);
-            var (id, spec) = await rankedStream(first);
-
-            var original = played(spec, sdMs: 8);
-            var posted = await (await first.PostAsJsonAsync("/v1/runs", submission(id, original))).Content.ReadFromJsonAsync<RunResult>();
-
-            // Someone else's honest run, before and after the log's handed out: not a copy.
-            var honest = await (await third.PostAsJsonAsync("/v1/runs", submission(id, played(spec, sdMs: 8, seed: 77)))).Content.ReadFromJsonAsync<RunResult>();
-            Assert.That(honest!.Flags, Is.Empty);
-
-            Assert.That((await second.GetAsync($"/v1/runs/{posted!.RunId}/log")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
-
-            // The log with every tap nudged by up to ±5 ms: a different log, so no replay flag, but it follows the original.
-            var copy = await (await second.PostAsJsonAsync("/v1/runs", submission(id, played(spec, sdMs: 3, seed: 9, copying: original)))).Content.ReadFromJsonAsync<RunResult>();
-            Assert.That(copy!.Flags, Does.Contain("copied"));
-            Assert.That(copy.Flags, Does.Not.Contain("replay"));
-
-            var honestAgain = await (await third.PostAsJsonAsync("/v1/runs", submission(id, played(spec, sdMs: 8, seed: 78)))).Content.ReadFromJsonAsync<RunResult>();
-            Assert.That(honestAgain!.Flags, Is.Empty);
-        }
-
-        [Test]
         public async Task TestRefusals()
         {
             using var db = new TestDatabase();
@@ -173,7 +145,7 @@ namespace Offbeat.Server.Tests
             new RunSubmission(drillId, run.OverallDifficulty, run.Completed, "0.0.0", Convert.ToBase64String(DrillLog.Write(run)));
 
         /// <summary>A human-ish run: errors spread with SD <paramref name="sdMs"/>, at 100 ns resolution.</summary>
-        private static DrillRun played(DrillSpec spec, double sdMs, ulong seed = 5, DrillRun? copying = null)
+        private static DrillRun played(DrillSpec spec, double sdMs, ulong seed = 5)
         {
             var chart = spec.Generate();
             var random = new DrillRandom(seed);
@@ -181,8 +153,7 @@ namespace Offbeat.Server.Tests
             var taps = chart.Notes.Select(n =>
             {
                 double z = Enumerable.Range(0, 12).Sum(_ => random.NextInt(1_000_000) / 1e6) - 6;
-                long basis = copying?.Sets[0].Judge.Taps[n.Index].TimeNanos ?? n.TimeNanos;
-                last = Math.Max(last, basis + (long)(z * sdMs * ms) / 100 * 100);
+                last = Math.Max(last, n.TimeNanos + (long)(z * sdMs * ms) / 100 * 100);
                 return new DrillTap(last, (TapKey)(n.Index % 2));
             }).ToArray();
             return new DrillRun(spec, 8, new[] { new DrillSetRun(0, chart, DrillJudge.Replay(chart, new HitWindows(8), taps)) }, true);

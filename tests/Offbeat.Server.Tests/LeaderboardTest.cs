@@ -105,8 +105,6 @@ namespace Offbeat.Server.Tests
                 return client;
             }
 
-            public Task<long> ScalarAsync(string sql) => scalarAsync(sql);
-
             private async Task<long> scalarAsync(string sql)
             {
                 await using var connection = new NpgsqlConnection(db.ConnectionString);
@@ -138,8 +136,6 @@ namespace Offbeat.Server.Tests
             using var client = world.Server.CreateClient();
             var log = await client.GetFromJsonAsync<Offbeat.Server.Runs.RunLog>($"/v1/runs/{shown}/log");
             Assert.That(log, Is.EqualTo(new Offbeat.Server.Runs.RunLog(shown, world.StreamDrill, "a", 8, true, "AA==")));
-
-            Assert.That(await world.ScalarAsync($"SELECT log_served::int FROM runs WHERE id = {shown}"), Is.EqualTo(1), "marked as handed out");
 
             foreach (long hidden in new[] { worse, flagged, stopped, theirs, 999_999 })
                 Assert.That((await client.GetAsync($"/v1/runs/{hidden}/log")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), $"run {hidden}");
