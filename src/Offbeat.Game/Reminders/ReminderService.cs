@@ -30,7 +30,7 @@ namespace Offbeat.Game.Reminders
         [Resolved(CanBeNull = true)]
         private PlanStore? plans { get; set; }
 
-        private double sinceCheck = check_every_ms;
+        private double sinceCheck;
 
         public ReminderService(ITray? tray)
         {
@@ -45,6 +45,9 @@ namespace Offbeat.Game.Reminders
 
         public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
 
+        /// <summary>Whether the player is using Offbeat right now (focused, or mid-drill): no reminder then, it'd only interrupt.</summary>
+        public Func<bool> InUse { get; set; } = () => false;
+
         /// <summary>The hour (local time) to remind at, or null for no reminder.</summary>
         public int? Hour
         {
@@ -55,7 +58,7 @@ namespace Offbeat.Game.Reminders
         /// <summary>Whether closing the window leaves Offbeat running in the tray.</summary>
         public bool KeepInTray
         {
-            get => Tray != null && database?.GetSetting(TRAY_SETTING) == "1";
+            get => Tray?.IsShown == true && database?.GetSetting(TRAY_SETTING) == "1";
             set => database?.SetSetting(TRAY_SETTING, value ? "1" : string.Empty);
         }
 
@@ -77,11 +80,14 @@ namespace Offbeat.Game.Reminders
         /// <summary>Sends today's reminder if it's due.</summary>
         public void Check()
         {
-            if (Tray == null || database == null || Hour is not int hour)
+            if (Tray == null || database == null || InUse())
                 return;
 
             try
             {
+                if (Hour is not int hour)
+                    return;
+
                 var now = TimeZoneInfo.ConvertTime(Now(), Zone);
                 var today = DateOnly.FromDateTime(now.DateTime);
                 DateOnly? last = DateOnly.TryParseExact(database.GetSetting(LAST_SETTING), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;

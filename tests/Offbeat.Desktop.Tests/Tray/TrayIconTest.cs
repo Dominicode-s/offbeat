@@ -10,6 +10,24 @@ namespace Offbeat.Desktop.Tests.Tray
         private static byte alphaAt(byte[] pixels, int x, int y) => pixels[(y * TrayIconImage.SIZE + x) * 4 + 3];
 
         [Test]
+        [Platform("Win")]
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        public void TestStopsCleanly()
+        {
+            // No icon is added: the window, thread and message loop only.
+            var tray = TrayIcon.Start(showIcon: false);
+            Assert.That(tray.IsRunning, Is.True);
+            Assert.That(tray.IsShown, Is.False);
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            tray.Dispose();
+            Assert.That(tray.IsRunning, Is.False, "the message loop ended");
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(1000), "without waiting out the join timeout");
+
+            Assert.DoesNotThrow(tray.Dispose, "twice is fine");
+        }
+
+        [Test]
         public void TestIconPicture()
         {
             var pixels = TrayIconImage.Pixels();

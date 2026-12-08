@@ -62,6 +62,25 @@ namespace Offbeat.Game.Tests.Reminders
         }
 
         [Test]
+        public void TestNotWhileInUse()
+        {
+            bool inUse = true;
+            AddStep("in use", () => service.InUse = () => inUse);
+            AddStep("remind at 19:00, check", () =>
+            {
+                service.Hour = 19;
+                service.Check();
+            });
+            AddAssert("nothing while in use", () => tray.Sent.Count == 0);
+            AddStep("put away, check", () =>
+            {
+                inUse = false;
+                service.Check();
+            });
+            AddAssert("reminded", () => tray.Sent.Count == 1);
+        }
+
+        [Test]
         public void TestNoReminderAfterPractice()
         {
             AddStep("played this morning", () => played(now.AddHours(-10)));

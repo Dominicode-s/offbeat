@@ -164,6 +164,13 @@ namespace Offbeat.Desktop.Tray
         [return: MarshalAs(UnmanagedType.Bool)]
         public static partial bool SetForegroundWindow(nint hwnd);
 
+        public const uint ASFW_ANY = unchecked((uint)-1);
+
+        /// <summary>Lets the running Offbeat bring its window forward when the player starts a second copy.</summary>
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool AllowSetForegroundWindow(uint processId);
+
         [LibraryImport("user32.dll", SetLastError = true)]
         public static partial nint CreateIcon(nint instance, int width, int height, byte planes, byte bitsPerPixel, byte* andBits, byte* xorBits);
 

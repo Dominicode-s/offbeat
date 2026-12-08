@@ -53,7 +53,9 @@ namespace Offbeat.Game.Progress
             for (int w = 0; w < weeks; w++)
             {
                 var monday = First.AddDays(7 * w);
-                if (w == 0 || monday.Month != monday.AddDays(-7).Month)
+                // A label where each month starts; the first column's only if its month lasts long enough not to collide.
+                bool monthStarts = w == 0 ? monday.AddDays(14).Month == monday.Month : monday.Month != monday.AddDays(-7).Month;
+                if (monthStarts)
                 {
                     months.Add(new SpriteText
                     {
@@ -133,9 +135,12 @@ namespace Offbeat.Game.Progress
             return new Color4(from.R + (to.R - from.R) * t, from.G + (to.G - from.G) * t, from.B + (to.B - from.B) * t, 1);
         }
 
+        private DateOnly? inspected;
+
         /// <summary>Shows a day's date and runs.</summary>
         public void Inspect(DateOnly day)
         {
+            inspected = day;
             int runs = calendar.RunsOn(day);
             readout.Text = $"{day.ToString("ddd d MMM yyyy", invariant)} · {(runs == 0 ? "no runs" : runs == 1 ? "1 run" : runs.ToString(invariant) + " runs")}";
         }
@@ -143,6 +148,7 @@ namespace Offbeat.Game.Progress
         /// <summary>Shows the total over the weeks shown.</summary>
         public void ShowTotal()
         {
+            inspected = null;
             int total = Enumerable.Range(0, today.DayNumber - First.DayNumber + 1).Sum(d => calendar.RunsOn(First.AddDays(d)));
             readout.Text = $"{total.ToString(invariant)} {(total == 1 ? "run" : "runs")} in the last {weeks.ToString(invariant)} weeks";
         }
@@ -173,7 +179,10 @@ namespace Offbeat.Game.Progress
             protected override void OnHoverLost(HoverLostEvent e)
             {
                 BorderThickness = 0;
-                map.ShowTotal();
+
+                // Moving straight onto the next day can hover it before this one's left: only reset if still showing this.
+                if (map.inspected == day)
+                    map.ShowTotal();
             }
         }
     }

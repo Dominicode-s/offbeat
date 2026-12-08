@@ -1,5 +1,6 @@
 using System;
 using System.Runtime;
+using System.Threading;
 using Offbeat.Core.Input;
 using Offbeat.Desktop.Input;
 using Offbeat.Game;
@@ -22,6 +23,18 @@ namespace Offbeat.Desktop
             // set at normal priority, so this keeps SDL on ordinary key messages. Must run before SDL loads.
             Environment.SetEnvironmentVariable("SDL_WINDOWS_RAW_KEYBOARD", "0");
 
+            // One Offbeat at a time (two would share the database and fight over raw input). Starting it again while
+            // it runs, perhaps hidden in the tray, brings that one back instead.
+            using var instance = new Mutex(true, @"Local\Offbeat.Instance", out bool first);
+            using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Offbeat.Show");
+            if (!first)
+            {
+                if (OperatingSystem.IsWindows())
+                    Tray.TrayNative.AllowSetForegroundWindow(Tray.TrayNative.ASFW_ANY);
+                showSignal.Set();
+                return;
+            }
+
             // Input timestamps are taken in managed code, so a blocking garbage collection can delay them.
             // Avoid blocking gen2 collections where possible.
             GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
@@ -42,7 +55,9 @@ namespace Offbeat.Desktop
                 Tray = tray,
                 InitialScreen = Array.Find(args, a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase))?["--screen=".Length..],
             };
+            var showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => game.ShowWindow(), null, Timeout.Infinite, executeOnlyOnce: false);
             host.Run(game);
+            showWait.Unregister(null);
 
             if (listener != null && OperatingSystem.IsWindows())
                 Logger.Log($"Precise input on exit: {listener.Stats}; GC latency mode {GCSettings.LatencyMode}");

@@ -33,16 +33,22 @@ namespace Offbeat.Desktop.Tray
 
         public event Action? QuitRequested;
 
-        private TrayIcon(string tooltip)
+        private readonly bool showIcon;
+        private volatile bool shown;
+
+        private TrayIcon(string tooltip, bool showIcon)
         {
             this.tooltip = tooltip;
+            this.showIcon = showIcon;
             thread = new Thread(run) { Name = "Offbeat tray", IsBackground = true };
         }
 
         /// <summary>Shows the icon. Throws if it can't be created.</summary>
-        public static TrayIcon Start(string tooltip = "Offbeat")
+        /// <param name="tooltip">Shown when the pointer rests on the icon.</param>
+        /// <param name="showIcon">False runs the window and thread without adding an icon (for tests).</param>
+        public static TrayIcon Start(string tooltip = "Offbeat", bool showIcon = true)
         {
-            var tray = new TrayIcon(tooltip);
+            var tray = new TrayIcon(tooltip, showIcon);
             tray.thread.Start();
             tray.started.Wait();
 
@@ -54,6 +60,11 @@ namespace Offbeat.Desktop.Tray
 
             return tray;
         }
+
+        public bool IsShown => shown;
+
+        /// <summary>Whether the window thread is still running (for tests).</summary>
+        internal bool IsRunning => thread.IsAlive;
 
         public void Notify(string title, string text)
         {
@@ -115,7 +126,7 @@ namespace Offbeat.Desktop.Tray
                     Volatile.Write(ref hwnd, window);
                     taskbarCreated = TrayNative.RegisterWindowMessageW("TaskbarCreated");
                     icon = createIcon();
-                    if (!add())
+                    if (showIcon && !add())
                         throw new InvalidOperationException("Shell_NotifyIcon refused the icon.");
                 }
                 catch (Exception e)
@@ -162,23 +173,35 @@ namespace Offbeat.Desktop.Tray
             data.Icon = icon;
             TrayNative.Copy(tooltip, data.Tip, 128);
             if (!TrayNative.ShellNotifyIcon(TrayNative.NIM_ADD, ref data))
+            {
+                shown = false;
                 return false;
+            }
 
             data.TimeoutOrVersion = TrayNative.NOTIFYICON_VERSION_4;
             TrayNative.ShellNotifyIcon(TrayNative.NIM_SETVERSION, ref data);
+            shown = true;
             return true;
         }
 
         private void destroy(nint window)
         {
-            var data = baseData(window);
-            TrayNative.ShellNotifyIcon(TrayNative.NIM_DELETE, ref data);
+            if (shown)
+            {
+                var data = baseData(window);
+                TrayNative.ShellNotifyIcon(TrayNative.NIM_DELETE, ref data);
+                shown = false;
+            }
+
             windows.TryRemove(window, out _);
             Volatile.Write(ref hwnd, 0);
             TrayNative.DestroyWindow(window);
+
+            // Directly, not from WM_DESTROY: the window's already out of the lookup, so its procedure won't see that.
+            TrayNative.PostQuitMessage(0);
         }
 
-        private void showMenu(nint window)
+        private void showMenu(nint window, int x, int y)
         {
             nint menu = TrayNative.CreatePopupMenu();
             if (menu == 0)
@@ -190,9 +213,8 @@ namespace Offbeat.Desktop.Tray
                 TrayNative.AppendMenuW(menu, TrayNative.MF_SEPARATOR, 0, null);
                 TrayNative.AppendMenuW(menu, TrayNative.MF_STRING, menu_quit, "Quit");
 
-                TrayNative.GetCursorPos(out var at);
                 TrayNative.SetForegroundWindow(window);
-                int chosen = TrayNative.TrackPopupMenu(menu, TrayNative.TPM_RETURNCMD | TrayNative.TPM_NONOTIFY | TrayNative.TPM_RIGHTBUTTON, at.X, at.Y, 0, window, 0);
+                int chosen = TrayNative.TrackPopupMenu(menu, TrayNative.TPM_RETURNCMD | TrayNative.TPM_NONOTIFY | TrayNative.TPM_RIGHTBUTTON, x, y, 0, window, 0);
                 TrayNative.PostMessageW(window, TrayNative.WM_NULL, 0, 0);
 
                 if (chosen == menu_open)
@@ -210,19 +232,18 @@ namespace Offbeat.Desktop.Tray
         {
             if (msg == callback_message)
             {
-                // Version 4: the event is the low word of lParam.
+                // Version 4: the event is the low word of lParam, and wParam holds the anchor point. Each click also arrives
+                // as plain mouse messages (WM_LBUTTONUP, WM_RBUTTONUP), which are left alone so it's only handled once.
                 switch ((uint)(lParam & 0xFFFF))
                 {
                     case TrayNative.NIN_SELECT:
                     case TrayNative.NIN_KEYSELECT:
-                    case TrayNative.WM_LBUTTONUP:
                     case TrayNative.NIN_BALLOONUSERCLICK:
                         OpenRequested?.Invoke();
                         break;
 
                     case TrayNative.WM_CONTEXTMENU:
-                    case TrayNative.WM_RBUTTONUP:
-                        showMenu(window);
+                        showMenu(window, (short)(wParam & 0xFFFF), (short)((wParam >> 16) & 0xFFFF));
                         break;
                 }
 
@@ -236,15 +257,10 @@ namespace Offbeat.Desktop.Tray
                 return 0;
             }
 
-            switch (msg)
+            if (msg == TrayNative.WM_CLOSE)
             {
-                case TrayNative.WM_CLOSE:
-                    destroy(window);
-                    return 0;
-
-                case TrayNative.WM_DESTROY:
-                    TrayNative.PostQuitMessage(0);
-                    return 0;
+                destroy(window);
+                return 0;
             }
 
             return TrayNative.DefWindowProcW(window, msg, wParam, lParam);

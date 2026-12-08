@@ -21,6 +21,8 @@ namespace Offbeat.Game.Tests.Reminders
             remove { }
         }
 
+        public bool IsShown => true;
+
         public void Notify(string title, string text) => Sent.Add((title, text));
     }
 }

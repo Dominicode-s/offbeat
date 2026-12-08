@@ -83,6 +83,7 @@ namespace Offbeat.Game
 
             // The input pump and metronome host first: children update in order, so this frame's input events are
             // delivered before any screen's Update runs.
+            reminders.InUse = () => host.IsActive.Value || shell.InputLocked;
             Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, reminders, shell = new OffbeatShell() };
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());
@@ -122,6 +123,11 @@ namespace Offbeat.Game
             if (!quitting && reminders.KeepInTray && Host.Window != null)
             {
                 Logger.Log("Closed to the tray.");
+
+                // Not mid-drill with no window: leaving the screen stops the drill (and its metronome).
+                if (shell.InputLocked)
+                    shell.Navigate(0);
+
                 Host.Window.Hide();
                 return true;
             }
@@ -129,12 +135,17 @@ namespace Offbeat.Game
             return base.OnExiting();
         }
 
+        /// <summary>Brings the window back (from the tray, or when Offbeat's started again while running). Any thread.</summary>
+        public void ShowWindow() => Schedule(showWindow);
+
         private void showWindow()
         {
             if (Host.Window == null)
                 return;
 
             Host.Window.Show();
+            if (Host.Window.WindowState == osu.Framework.Platform.WindowState.Minimised)
+                Host.Window.WindowState = osu.Framework.Platform.WindowState.Normal;
             Host.Window.Raise();
         }
 
