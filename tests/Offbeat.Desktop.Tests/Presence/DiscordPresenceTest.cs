@@ -27,7 +27,7 @@ namespace Offbeat.Desktop.Tests.Presence
             var activity = args.GetProperty("activity");
             Assert.That(activity.GetProperty("details").GetString(), Is.EqualTo("Training: Stream · 200 BPM"));
             Assert.That(activity.GetProperty("state").GetString(), Is.EqualTo("Ranked"));
-            Assert.That(activity.GetProperty("timestamps").GetProperty("start").GetInt64(), Is.EqualTo(since.ToUnixTimeSeconds()));
+            Assert.That(activity.GetProperty("timestamps").GetProperty("start").GetInt64(), Is.EqualTo(since.ToUnixTimeMilliseconds()));
         }
 
         [Test]
@@ -98,6 +98,74 @@ namespace Offbeat.Desktop.Tests.Presence
             catch (Exception e) when (e is OperationCanceledException or System.IO.IOException or System.IO.EndOfStreamException)
             {
             }
+        }
+
+        [Test]
+        public async Task TestPingsAreAnsweredOnTheWay()
+        {
+            using var stream = new DuplexStream();
+            await DiscordPresence.WriteFrameAsync(stream.Incoming, DiscordPresence.OP_PING, Encoding.UTF8.GetBytes("{\"p\":1}"), CancellationToken.None);
+            await DiscordPresence.WriteFrameAsync(stream.Incoming, DiscordPresence.OP_FRAME, Encoding.UTF8.GetBytes("{\"evt\":null}"), CancellationToken.None);
+            stream.Incoming.Position = 0;
+
+            var (op, payload) = await DiscordPresence.AnswerAsync(stream, CancellationToken.None);
+            Assert.That((op, Encoding.UTF8.GetString(payload)), Is.EqualTo((DiscordPresence.OP_FRAME, "{\"evt\":null}")));
+
+            stream.Outgoing.Position = 0;
+            var (pong, body) = await DiscordPresence.ReadFrameAsync(stream.Outgoing, CancellationToken.None);
+            Assert.That((pong, Encoding.UTF8.GetString(body)), Is.EqualTo((DiscordPresence.OP_PONG, "{\"p\":1}")));
+        }
+
+        [Test]
+        public void TestErrors()
+        {
+            Assert.That(DiscordPresence.IsError(Encoding.UTF8.GetBytes("""{"cmd":"SET_ACTIVITY","evt":"ERROR","data":{"code":4000}}""")), Is.True);
+            Assert.That(DiscordPresence.IsError(Encoding.UTF8.GetBytes("""{"cmd":"SET_ACTIVITY","evt":null}""")), Is.False);
+            Assert.That(DiscordPresence.IsError(Encoding.UTF8.GetBytes("nonsense")), Is.True);
+        }
+
+        [Test]
+        public void TestSilenceTimesOut()
+        {
+            using var stream = new BlockingStream();
+            Assert.ThrowsAsync<TimeoutException>(() => DiscordPresence.AnswerAsync(stream, CancellationToken.None));
+        }
+
+        /// <summary>Reads from one buffer, writes to another.</summary>
+        private sealed class DuplexStream : System.IO.Stream
+        {
+            public System.IO.MemoryStream Incoming { get; } = new System.IO.MemoryStream();
+            public System.IO.MemoryStream Outgoing { get; } = new System.IO.MemoryStream();
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => Incoming.Read(buffer, offset, count);
+            public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => Outgoing.Write(buffer, offset, count);
+        }
+
+        /// <summary>Never answers.</summary>
+        private sealed class BlockingStream : System.IO.Stream
+        {
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return 0;
+            }
+            public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) { }
         }
     }
 }

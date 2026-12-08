@@ -33,7 +33,7 @@ namespace Offbeat.Game.Presence
 
         private PresenceActivity? activity;
         private PresenceActivity? sent;
-        private bool sentAnything;
+
         private string? lastScreen;
         private bool wasBusy;
         private DateTimeOffset screenSince = DateTimeOffset.UtcNow;
@@ -52,9 +52,16 @@ namespace Offbeat.Game.Presence
         /// <summary>Whether the player wants it shown.</summary>
         public bool Enabled
         {
-            get => Sink != null && database?.GetSetting(SETTING) == "1";
-            set => database?.SetSetting(SETTING, value ? "1" : string.Empty);
+            get => Sink != null && (enabled ??= database?.GetSetting(SETTING) == "1");
+            set
+            {
+                enabled = value;
+                database?.SetSetting(SETTING, value ? "1" : string.Empty);
+            }
         }
+
+        // Read once, then kept: Update asks every frame.
+        private bool? enabled;
 
         /// <summary>What's shown now (for tests).</summary>
         public PresenceActivity? Current => sent;
@@ -86,11 +93,11 @@ namespace Offbeat.Game.Presence
 
             PresenceActivity? wanted = !Enabled ? null : activity ?? fallback(screen, busy);
 
-            if (sentAnything && wanted == sent)
+            // Nothing goes to Discord until there's something to show: off means not talking to it at all.
+            if (wanted == sent)
                 return;
 
             sent = wanted;
-            sentAnything = true;
             Sink.Show(wanted);
         }
 

@@ -124,7 +124,7 @@ namespace Offbeat.Game.Screens
                     Discord,
                     new SpriteText
                     {
-                        Text = "On your Discord profile, while Discord is running: \"Training: Stream · 200 BPM\" and for how long.",
+                        Text = "On your Discord profile while Discord is running: the drill (\"Training: Stream · 200 BPM\") or plan you're on, and for how long.",
                         Font = OffbeatFont.Sans(OffbeatFont.BODY),
                         Colour = OffbeatColours.MUTED,
                     },

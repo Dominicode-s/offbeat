@@ -49,9 +49,8 @@ namespace Offbeat.Game.Tests.Visual
         [Test]
         public void TestOffUnlessChosen()
         {
-            AddUntilStep("cleared, once", () => shown.Count == 1 && shown[0] == null);
             AddWaitStep("a while", 5);
-            AddAssert("nothing more sent", () => shown.Count == 1);
+            AddAssert("nothing sent to Discord at all", () => shown.Count == 0);
         }
 
         [Test]

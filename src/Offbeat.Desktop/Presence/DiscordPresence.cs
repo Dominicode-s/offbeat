@@ -19,6 +19,11 @@ namespace Offbeat.Desktop.Presence
         public const int OP_HANDSHAKE = 0;
         public const int OP_FRAME = 1;
         public const int OP_CLOSE = 2;
+        public const int OP_PING = 3;
+        public const int OP_PONG = 4;
+
+        /// <summary>How long to wait for Discord to answer.</summary>
+        public static readonly TimeSpan ANSWER_TIMEOUT = TimeSpan.FromSeconds(5);
 
         /// <summary>Discord allows 5 updates per 20 s: one every 4 s at most.</summary>
         public static readonly TimeSpan MIN_INTERVAL = TimeSpan.FromSeconds(4);
@@ -36,7 +41,6 @@ namespace Offbeat.Desktop.Presence
         private readonly Task worker;
         private readonly object gate = new object();
         private PresenceActivity? wanted;
-        private bool hasWanted;
 
         /// <param name="clientId">The Discord application's id (public: it's in every client).</param>
         /// <param name="pipePrefix">The pipe name before its number (tests use their own).</param>
@@ -47,30 +51,35 @@ namespace Offbeat.Desktop.Presence
             worker = Task.Run(() => runAsync(stopping.Token));
         }
 
-        /// <summary>Whether it's connected to Discord now (for tests).</summary>
-        public bool Connected { get; private set; }
+        private int connected, sent;
 
-        /// <summary>Updates sent (for tests).</summary>
-        public int Sent { get; private set; }
+        /// <summary>Whether it's connected to Discord now (for tests).</summary>
+        public bool Connected => Volatile.Read(ref connected) != 0;
+
+        /// <summary>Updates sent and acknowledged (for tests).</summary>
+        public int Sent => Volatile.Read(ref sent);
 
         public void Show(PresenceActivity? activity)
         {
             lock (gate)
             {
                 wanted = activity;
-                hasWanted = true;
             }
 
-            if (changed.CurrentCount == 0)
+            signal();
+        }
+
+        /// <summary>Wakes the worker (once: more signals while it's awake add nothing).</summary>
+        private void signal()
+        {
+            try
             {
-                try
-                {
+                if (changed.CurrentCount == 0)
                     changed.Release();
-                }
-                catch (SemaphoreFullException)
-                {
-                    // Already signalled.
-                }
+            }
+            catch (SemaphoreFullException)
+            {
+                // Signalled in the meantime.
             }
         }
 
@@ -102,31 +111,36 @@ namespace Offbeat.Desktop.Presence
                     if (pipe == null)
                     {
                         // Not running: keep the latest wish and look again later.
-                        signalAgain();
+                        signal();
                         await Task.Delay(RETRY_INTERVAL, cancellation).ConfigureAwait(false);
                         continue;
                     }
 
-                    Connected = true;
-                    signalAgain(); // send what's wanted straight away
+                    Volatile.Write(ref connected, 1);
+                    signal(); // send what's wanted straight away
                     while (!cancellation.IsCancellationRequested)
                     {
                         await changed.WaitAsync(cancellation).ConfigureAwait(false);
 
                         PresenceActivity? activity;
                         lock (gate)
-                        {
-                            if (!hasWanted)
-                                continue;
                             activity = wanted;
+
+                        string nonce = Guid.NewGuid().ToString();
+                        await WriteFrameAsync(pipe, OP_FRAME, Encoding.UTF8.GetBytes(SetActivityJson(activity, Environment.ProcessId, nonce)), cancellation)
+                            .ConfigureAwait(false);
+
+                        var (op, payload) = await AnswerAsync(pipe, cancellation).ConfigureAwait(false);
+                        if (op == OP_CLOSE)
+                        {
+                            osu.Framework.Logging.Logger.Log($"Discord closed the connection: {Encoding.UTF8.GetString(payload)}");
+                            break;
                         }
 
-                        await WriteFrameAsync(pipe, OP_FRAME, Encoding.UTF8.GetBytes(SetActivityJson(activity, Environment.ProcessId, Guid.NewGuid().ToString())), cancellation)
-                            .ConfigureAwait(false);
-                        var (op, _) = await ReadFrameAsync(pipe, cancellation).ConfigureAwait(false);
-                        if (op == OP_CLOSE)
-                            break;
-                        Sent++;
+                        if (IsError(payload))
+                            osu.Framework.Logging.Logger.Log($"Discord refused the status: {Encoding.UTF8.GetString(payload)}");
+                        else
+                            Interlocked.Increment(ref sent);
 
                         await Task.Delay(MIN_INTERVAL, cancellation).ConfigureAwait(false);
                     }
@@ -135,14 +149,15 @@ namespace Offbeat.Desktop.Presence
                 {
                     return;
                 }
-                catch (Exception e) when (e is IOException or InvalidDataException or ObjectDisposedException or UnauthorizedAccessException or TimeoutException)
+                catch (Exception e)
                 {
-                    // Discord closed or answered nonsense: start over, later.
-                    osu.Framework.Logging.Logger.Log($"Discord presence: {e.Message}");
+                    // Discord closed, answered nonsense or went quiet (or anything unforeseen): start over, later. Never let the
+                    // worker die, or presence would be gone for the session.
+                    osu.Framework.Logging.Logger.Log($"Discord presence: {e.GetType().Name}: {e.Message}");
                 }
 
-                Connected = false;
-                signalAgain();
+                Volatile.Write(ref connected, 0);
+                signal();
                 try
                 {
                     await Task.Delay(RETRY_INTERVAL, cancellation).ConfigureAwait(false);
@@ -152,12 +167,6 @@ namespace Offbeat.Desktop.Presence
                     return;
                 }
             }
-        }
-
-        private void signalAgain()
-        {
-            if (changed.CurrentCount == 0)
-                changed.Release();
         }
 
         /// <summary>The first Discord pipe that answers the handshake, or null if none does.</summary>
@@ -171,11 +180,10 @@ namespace Offbeat.Desktop.Presence
                     await pipe.ConnectAsync(200, cancellation).ConfigureAwait(false);
                     await WriteFrameAsync(pipe, OP_HANDSHAKE, Encoding.UTF8.GetBytes(HandshakeJson(clientId)), cancellation).ConfigureAwait(false);
 
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                    timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                    var (op, _) = await ReadFrameAsync(pipe, timeout.Token).ConfigureAwait(false);
+                    var (op, payload) = await AnswerAsync(pipe, cancellation).ConfigureAwait(false);
                     if (op == OP_FRAME)
                         return pipe;
+                    osu.Framework.Logging.Logger.Log($"Discord refused the handshake: {Encoding.UTF8.GetString(payload)}");
                 }
                 catch (Exception e) when (e is IOException or TimeoutException or InvalidDataException or UnauthorizedAccessException
                                               || (e is OperationCanceledException && !cancellation.IsCancellationRequested))
@@ -187,6 +195,47 @@ namespace Offbeat.Desktop.Presence
             }
 
             return null;
+        }
+
+        /// <summary>The next answer (a frame or a close), answering any pings on the way, within <see cref="ANSWER_TIMEOUT"/>.</summary>
+        public static async Task<(int Op, byte[] Payload)> AnswerAsync(Stream pipe, CancellationToken cancellation)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            timeout.CancelAfter(ANSWER_TIMEOUT);
+            try
+            {
+                while (true)
+                {
+                    var (op, payload) = await ReadFrameAsync(pipe, timeout.Token).ConfigureAwait(false);
+                    if (op == OP_PING)
+                    {
+                        await WriteFrameAsync(pipe, OP_PONG, payload, timeout.Token).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (op is OP_FRAME or OP_CLOSE)
+                        return (op, payload);
+                }
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                throw new TimeoutException("Discord didn't answer.");
+            }
+        }
+
+        /// <summary>Whether an answer is Discord's ERROR event.</summary>
+        public static bool IsError(byte[] payload)
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(payload);
+                return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("evt", out var evt)
+                                                                         && evt.ValueKind == JsonValueKind.String && evt.GetString() == "ERROR";
+            }
+            catch (JsonException)
+            {
+                return true;
+            }
         }
 
         public static string HandshakeJson(string clientId)
@@ -226,7 +275,7 @@ namespace Offbeat.Desktop.Presence
                     if (activity.Since is DateTimeOffset since)
                     {
                         json.WriteStartObject("timestamps");
-                        json.WriteNumber("start", since.ToUnixTimeSeconds());
+                        json.WriteNumber("start", since.ToUnixTimeMilliseconds());
                         json.WriteEndObject();
                     }
 
