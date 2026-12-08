@@ -352,7 +352,10 @@ namespace Offbeat.Game.Screens
                 offsetRow.Hide();
                 offsetNanos = 0;
                 offsetNote.Text = "Your last offset test didn't give a reliable offset, so drills are judged without one and the notes may run "
-                                  + "ahead of what you hear. Run it again; on wireless headphones, at 60 BPM.";
+                                  + "ahead of what you hear. "
+                                  + (latest.Bpm <= OffsetTestSession.AUDIO_MIN_BPM
+                                      ? "Your audio's delay is more than osu!'s offset can make up for; wired headphones or speakers will help."
+                                      : "Run it again; on wireless headphones, at 60 BPM.");
                 return;
             }
 
