@@ -1,6 +1,7 @@
 using System;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using NUnit.Framework;
 
@@ -20,10 +21,26 @@ namespace Offbeat.Server.Tests
             this.migrate = migrate;
         }
 
+        /// <summary>Stands in for osu!, when set.</summary>
+        public Auth.IOsuApi? Osu { get; init; }
+
+        /// <summary>Configures sign-in (with a made-up osu! application).</summary>
+        public bool SignIn { get; init; }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseSetting("Offbeat:Database", connectionString);
             builder.UseSetting("Offbeat:MigrateOnStart", migrate ? "true" : "false");
+
+            if (SignIn)
+            {
+                builder.UseSetting("Offbeat:PublicUrl", "https://offbeat.test");
+                builder.UseSetting("Offbeat:OsuClientId", "1234");
+                builder.UseSetting("Offbeat:OsuClientSecret", "secret");
+            }
+
+            if (Osu != null)
+                builder.ConfigureServices(services => services.AddSingleton(Osu));
         }
     }
 

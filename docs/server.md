@@ -30,6 +30,33 @@ Everything is in the `Offbeat` section, so as environment variables:
 | `Offbeat__TrustedProxies__0`, `__1`… | Reverse proxy addresses or networks (CIDR) whose forwarded headers are believed. None: nobody's. |
 | `Offbeat__MinimumClientVersion` | Oldest client allowed to submit runs; empty for any. |
 | `Offbeat__MigrateOnStart` | `false` to skip migrating on start-up (tests). |
+| `Offbeat__PublicUrl` | How players reach the server, e.g. `https://offbeat.example.com`. Needed for sign-in. |
+| `Offbeat__OsuClientId`, `Offbeat__OsuClientSecret` | The osu! OAuth application's (see below). The secret never leaves the server. |
+
+## osu! sign-in
+
+1. At https://osu.ppy.sh/home/account/edit#oauth, create an OAuth application whose callback URL is exactly
+   `{PublicUrl}/v1/auth/callback`.
+2. Put its client ID and secret in `deploy/.env` (`OSU_CLIENT_ID`, `OSU_CLIENT_SECRET`) with `PUBLIC_URL`, and restart.
+3. In Offbeat, Account → enter the server's address → Sign in with osu!.
+
+How it works:
+
+1. Offbeat listens on a random loopback port (127.0.0.1) and asks the server to start a sign-in, sending the port and a
+   random tag. It gets back a secret login ID and osu!'s sign-in address, which it opens in the browser.
+2. osu! sends the browser to the server's callback. The server swaps the code for a token (with the client secret, which
+   never leaves the server), reads who the player is (`/me`, the always-granted `identify` scope), revokes osu!'s token
+   (identity is all it needs), and redirects the browser to `http://127.0.0.1:{port}/offbeat-sign-in` with the tag and a
+   one-time completion code.
+3. Offbeat, holding the login ID and now the code, completes the sign-in and gets a session token.
+
+Someone who starts a sign-in and gets another player to follow the link gets nothing: the redirect, and its code, land
+on that player's own machine. The tag means a web page poking the loopback port can't interfere. On a machine shared by
+several Windows users, another user already listening on the port a sign-in comes back to could catch its code; that
+needs local access and the player following a link they didn't start, and is accepted.
+
+Session tokens last 180 days from their last use, are stored only as SHA-256 hashes, and are kept on the client in
+Windows Credential Manager. Starting sign-ins is limited to 10 a minute per address.
 
 ## Endpoints
 
@@ -37,6 +64,11 @@ Everything is in the `Offbeat` section, so as environment variables:
 |---|---|
 | `GET /healthz` | 200 when the database answers, 503 when it doesn't. |
 | `GET /v1/version` | The server's version, the newest drill generator and tap log versions it can re-score, and the minimum client version. |
+| `POST /v1/auth/start` | `{port, returnTag}` → `{loginId, authorizeUrl, expiresInSeconds}`. |
+| `GET /v1/auth/callback` | Where osu! sends the player back; redirects to the client's loopback port with a code or an error. |
+| `POST /v1/auth/complete` | `{loginId, code}` → `{sessionToken, player}`, once. |
+| `GET /v1/me` | The signed-in player (`Authorization: Bearer {token}`). |
+| `POST /v1/auth/logout` | Ends the session. |
 
 ## Developing
 

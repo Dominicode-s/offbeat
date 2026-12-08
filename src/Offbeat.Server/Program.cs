@@ -34,7 +34,13 @@ namespace Offbeat.Server
             builder.Services.AddSingleton(services => NpgsqlDataSource.Create(services.GetRequiredService<IOptions<ServerOptions>>().Value.Database));
             builder.Services.AddSingleton<Migrator>();
             builder.Services.AddHostedService<MigrateOnStart>();
-            builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, ServerJsonContext.Default));
+            builder.Services.ConfigureHttpJsonOptions(o =>
+            {
+                o.SerializerOptions.TypeInfoResolverChain.Insert(0, ServerJsonContext.Default);
+                o.SerializerOptions.TypeInfoResolverChain.Insert(1, Auth.AuthJsonContext.Default);
+            });
+            builder.Services.AddHttpClient<Auth.IOsuApi, Auth.OsuApi>(c => c.Timeout = TimeSpan.FromSeconds(15));
+            RateLimits.Add(builder.Services);
 
             // TLS is the reverse proxy's job: believe its forwarded headers, and only its.
             builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -63,6 +69,8 @@ namespace Offbeat.Server
 
             var app = builder.Build();
             app.UseForwardedHeaders();
+            app.UseRateLimiter();
+            Auth.AuthEndpoints.Map(app);
 
             app.MapGet("/healthz", async (NpgsqlDataSource database) =>
             {
