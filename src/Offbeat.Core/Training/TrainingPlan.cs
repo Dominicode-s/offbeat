@@ -88,6 +88,8 @@ namespace Offbeat.Core.Training
                     item.Drill.Validate();
                     if (item.Sets is < 1 or > MAX_SETS)
                         throw new ArgumentException($"Sets run from 1 to {MAX_SETS}.", nameof(Sessions));
+                    if (item.Target != null && item.Drill is SpeedTestDrill)
+                        throw new ArgumentException("A speed test is scored on taps per second: it can't have an accuracy or UR target.", nameof(Sessions));
                     if (item.Target is { MaxUnstableRate: < 0 or > 1000 } or { MinAccuracy: < 0 or > 1 })
                         throw new ArgumentException("A target is out of range.", nameof(Sessions));
                 }

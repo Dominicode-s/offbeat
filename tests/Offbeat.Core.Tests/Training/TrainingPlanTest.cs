@@ -63,6 +63,7 @@ namespace Offbeat.Core.Tests.Training
             Assert.Throws<ArgumentException>(() => new TrainingPlan("P", "", new[] { new PlanSession("A", new[] { item with { Sets = 0 } }) }).Validate());
             Assert.Throws<ArgumentException>(() => new TrainingPlan("P", "", new[] { new PlanSession("A", new[] { item with { Drill = new StreamDrill { Bpm = 1000 } } }) }).Validate());
             Assert.Throws<ArgumentException>(() => new TrainingPlan("P", "", new[] { new PlanSession("A", new[] { item with { Target = new PlanTarget(MinAccuracy: 2) } }) }).Validate());
+            Assert.Throws<ArgumentException>(() => new TrainingPlan("P", "", new[] { new PlanSession("A", new[] { new PlanItem(new SpeedTestDrill { Seconds = 10 }, 1, new PlanTarget(150, null)) }) }).Validate());
             Assert.Throws<FormatException>(() => PlanJson.Deserialize("not json"));
         }
 

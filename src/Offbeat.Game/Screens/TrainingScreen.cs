@@ -200,9 +200,19 @@ namespace Offbeat.Game.Screens
             {
                 var saved = plans.Save(plan, replacing?.Id);
 
-                // Progress is "sessions done so far": once the sessions change it no longer lines up, so start again.
-                if (replacing != null && !replacing.Plan.Sessions.SequenceEqual(plan.Sessions))
-                    plans.Restart(saved.Key);
+                // Progress is "sessions done so far": if the sessions it counted changed it no longer lines up, so start
+                // again. Sessions added at the end don't disturb it.
+                if (replacing != null && !plan.Sessions.Take(replacing.Plan.Sessions.Count).SequenceEqual(replacing.Plan.Sessions))
+                {
+                    try
+                    {
+                        plans.Restart(saved.Key);
+                    }
+                    catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+                    {
+                        Logger.Error(e, "Saved a plan but couldn't restart its progress.");
+                    }
+                }
 
                 closeEditor();
                 refresh();
