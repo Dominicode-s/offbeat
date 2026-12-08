@@ -77,12 +77,23 @@ namespace Offbeat.Core.Tests.Scoring
             Assert.That(early.Progress, Is.InRange(0.01, 0.99));
         }
 
-        [TestCase(89)]
-        [TestCase(201)]
-        [TestCase(double.NaN)]
-        public void TestTempoRange(double bpm)
+        [TestCase(OffsetTestMode.Audio, 89)]
+        [TestCase(OffsetTestMode.Audio, 121)]
+        [TestCase(OffsetTestMode.Visual, 201)]
+        [TestCase(OffsetTestMode.Combined, 201)]
+        [TestCase(OffsetTestMode.Audio, double.NaN)]
+        public void TestTempoRange(OffsetTestMode mode, double bpm)
         {
-            Assert.Throws<ArgumentOutOfRangeException>(() => _ = new OffsetTestSession(OffsetTestMode.Audio, bpm));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = new OffsetTestSession(mode, bpm));
+        }
+
+        [TestCase(OffsetTestMode.Audio, 120)]
+        [TestCase(OffsetTestMode.Visual, 200)]
+        [TestCase(OffsetTestMode.Combined, 200)]
+        public void TestFastestTempoAllowed(OffsetTestMode mode, double bpm)
+        {
+            Assert.That(OffsetTestSession.MaxBpmFor(mode), Is.EqualTo(bpm));
+            Assert.DoesNotThrow(() => _ = new OffsetTestSession(mode, bpm));
         }
 
         [Test]

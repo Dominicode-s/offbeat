@@ -48,6 +48,7 @@ namespace Offbeat.Game.Screens
 
         private FillFlowContainer setup = null!;
         private Container running = null!;
+        private Container results = null!;
         private Choice<OffsetTestMode> mode = null!;
         private SpriteText modeDescription = null!, tempo = null!, status = null!, setupMessage = null!;
         private Box progressFill = null!;
@@ -63,6 +64,9 @@ namespace Offbeat.Game.Screens
 
         /// <summary>The last completed session (for the results screen).</summary>
         public OffsetTestSession? Completed { get; private set; }
+
+        /// <summary>The results view of the last completed test, while shown.</summary>
+        public OffsetResults? Results { get; private set; }
 
         /// <summary>Raised when a test completes.</summary>
         public event Action<OffsetTestSession>? TestCompleted;
@@ -128,6 +132,12 @@ namespace Offbeat.Game.Screens
                             setupMessage = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
                         },
                     },
+                    results = new Container
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Alpha = 0,
+                    },
                     running = new Container
                     {
                         RelativeSizeAxes = Axes.X,
@@ -179,7 +189,11 @@ namespace Offbeat.Game.Screens
                 },
             };
 
-            mode.Changed += m => modeDescription.Text = describe(m);
+            mode.Changed += m =>
+            {
+                modeDescription.Text = describe(m);
+                changeTempo(0); // Audio mode has a lower top tempo
+            };
             modeDescription.Text = describe(mode.Current);
             showTempo();
         }
@@ -192,8 +206,12 @@ namespace Offbeat.Game.Screens
         }
 
         /// <summary>Starts a test with the current settings. Public for tests.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">The tempo isn't allowed in that mode.</exception>
         public void StartTest(OffsetTestMode testMode, double testBpm)
         {
+            if (!(testBpm >= OffsetTestSession.MIN_BPM && testBpm <= OffsetTestSession.MaxBpmFor(testMode)))
+                throw new ArgumentOutOfRangeException(nameof(testBpm), testBpm, $"Not an allowed tempo in {testMode} mode.");
+
             mode.Current = testMode;
             bpm = testBpm;
             showTempo();
@@ -228,7 +246,9 @@ namespace Offbeat.Game.Screens
             status.Text = "Get ready";
             progressFill.Width = 0;
             setup.FadeOut(TRANSITION_MS);
+            results.FadeOut(TRANSITION_MS);
             running.FadeIn(TRANSITION_MS);
+            Scroll.ScrollToStart(false);
         }
 
         private void stop(string? message)
@@ -259,7 +279,7 @@ namespace Offbeat.Game.Screens
                 complete();
         }
 
-        private void complete()
+        private void complete(bool announce = true)
         {
             var finished = session!;
             metronome?.Stop();
@@ -267,16 +287,41 @@ namespace Offbeat.Game.Screens
             Completed = finished;
             unlockInputSoon();
 
-            var stats = finished.Analysis.Stats;
             setupMessage.Text = string.Empty;
-            running.FadeOut(TRANSITION_MS);
-            setup.FadeIn(TRANSITION_MS);
-            TestCompleted?.Invoke(finished);
+            results.Child = new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Vertical,
+                Spacing = new osuTK.Vector2(0, 32),
+                Children = new Drawable[]
+                {
+                    Results = new OffsetResults(finished),
+                    new OffbeatButton("Test again", showSetup),
+                },
+            };
 
-            // Until the results screen (#10) lands, a plain summary.
-            setupMessage.Colour = OffbeatColours.PAPER;
-            setupMessage.Text = $"Mean {(stats.MeanNanos / 1e6).ToString("+0.0;-0.0;0.0", invariant)} ms (positive is late), "
-                                + $"UR {stats.UnstableRate.ToString("0", invariant)}, {stats.Count.ToString(invariant)} taps.";
+            setup.FadeOut(TRANSITION_MS);
+            running.FadeOut(TRANSITION_MS);
+            results.FadeIn(TRANSITION_MS);
+            Scroll.ScrollToStart(false);
+
+            if (announce)
+                TestCompleted?.Invoke(finished);
+        }
+
+        private void showSetup()
+        {
+            results.FadeOut(TRANSITION_MS);
+            setup.FadeIn(TRANSITION_MS);
+            Scroll.ScrollToStart(false);
+        }
+
+        /// <summary>Shows the results for a finished session without running a test (for tests and the history screen).</summary>
+        public void ShowResults(OffsetTestSession finished)
+        {
+            session = finished;
+            complete(announce: false);
         }
 
         private void onMetronomeChanged(Metronome? replacement)
@@ -322,7 +367,7 @@ namespace Offbeat.Game.Screens
 
         private void changeTempo(double delta)
         {
-            bpm = Math.Clamp(bpm + delta, OffsetTestSession.MIN_BPM, OffsetTestSession.MAX_BPM);
+            bpm = Math.Clamp(bpm + delta, OffsetTestSession.MIN_BPM, OffsetTestSession.MaxBpmFor(mode.Current));
             showTempo();
         }
 
@@ -330,7 +375,7 @@ namespace Offbeat.Game.Screens
 
         private static string describe(OffsetTestMode m) => m switch
         {
-            OffsetTestMode.Audio => "Clicks only. How you play osu!, so this is the value to use.",
+            OffsetTestMode.Audio => "Clicks only. How you play osu!, so this is the value to use. Up to 120 BPM.",
             OffsetTestMode.Visual => "A silent approach circle. Shows how your display's latency shifts your timing.",
             _ => "Clicks and the approach circle together, like gameplay.",
         };

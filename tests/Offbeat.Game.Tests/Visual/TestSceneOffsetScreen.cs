@@ -48,7 +48,12 @@ namespace Offbeat.Game.Tests.Visual
         public void TestTempoIsClamped()
         {
             AddRepeatStep("faster", () => click("+"), 12);
-            AddAssert("200 BPM at most", () => text().Contains("| 200 BPM |"));
+            AddAssert("audio: 120 BPM at most", () => text().Contains("| 120 BPM |"));
+            AddStep("choose visual", () => click("Visual"));
+            AddRepeatStep("faster", () => click("+"), 12);
+            AddAssert("visual: 200 BPM at most", () => text().Contains("| 200 BPM |"));
+            AddStep("back to audio", () => click("Audio"));
+            AddAssert("brought down to 120", () => text().Contains("| 120 BPM |"));
             AddRepeatStep("slower", () => click("−"), 15);
             AddAssert("90 BPM at least", () => text().Contains("| 90 BPM |"));
         }
@@ -61,6 +66,43 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("explains", () => text().Contains("Precise input isn't available"));
             AddAssert("no session", () => screen.Session == null);
             AddAssert("running panel hidden", () => !text().Contains("Escape stops"));
+        }
+
+        [Test]
+        public void TestStartTestRejectsAudioAboveItsTopTempo()
+        {
+            AddAssert("throws", () =>
+            {
+                try
+                {
+                    screen.StartTest(OffsetTestMode.Audio, 180);
+                    return false;
+                }
+                catch (System.ArgumentOutOfRangeException)
+                {
+                    return true;
+                }
+            });
+        }
+
+        [Test]
+        public void TestShowResultsHidesSetup()
+        {
+            AddStep("show a finished test", () =>
+            {
+                var session = new OffsetTestSession(OffsetTestMode.Audio, 120);
+                for (int beat = 0; !session.IsComplete; beat++)
+                {
+                    long beatTime = 2_000_000_000L + beat * 500_000_000L;
+                    session.Add(beatTime + 20_000_000 + (beat % 3 - 1) * 1_000_000, beat, beatTime);
+                }
+
+                screen.ShowResults(session);
+            });
+            AddUntilStep("setup hidden", () => !text().Contains("| Start |"));
+            AddAssert("results shown", () => text().Contains("Test again"));
+            AddStep("test again", () => click("Test again"));
+            AddUntilStep("setup back", () => text().Contains("| Start |") && !text().Contains("Test again"));
         }
 
         private void click(string label)

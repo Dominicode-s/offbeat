@@ -60,8 +60,9 @@ namespace Offbeat.Desktop.Tests.EndToEnd
                 Thread.Sleep(10);
             Assert.That(metronome.IsReady, Is.True);
 
-            const double bpm = 180; // keep the test short
-            var session = new OffsetTestSession(OffsetTestMode.Audio, bpm);
+            // Fast to keep the test short; Combined mode allows it, and the mode doesn't change how taps are scored.
+            const double bpm = 180;
+            var session = new OffsetTestSession(OffsetTestMode.Combined, bpm);
             metronome.Start(bpm, TimeSpan.FromMilliseconds(300));
             var events = new List<TimedInputEvent>();
 

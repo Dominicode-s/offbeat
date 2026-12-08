@@ -28,8 +28,9 @@ namespace Offbeat.Core.Scoring
 
         public OffsetTestSession(OffsetTestMode mode, double bpm, OffsetTestRules? rules = null)
         {
-            if (!double.IsFinite(bpm) || bpm < MIN_BPM || bpm > MAX_BPM)
-                throw new ArgumentOutOfRangeException(nameof(bpm), bpm, $"Tempo must be between {MIN_BPM} and {MAX_BPM} BPM.");
+            double max = MaxBpmFor(mode);
+            if (!double.IsFinite(bpm) || bpm < MIN_BPM || bpm > max)
+                throw new ArgumentOutOfRangeException(nameof(bpm), bpm, $"Tempo must be between {MIN_BPM} and {max} BPM in {mode} mode.");
 
             Rules = rules ?? OffsetTestRules.DEFAULT;
             Rules.Validate();
@@ -40,6 +41,16 @@ namespace Offbeat.Core.Scoring
 
         public const double MIN_BPM = 90;
         public const double MAX_BPM = 200;
+
+        /// <summary>
+        /// Audio mode's top tempo. A tap error can only be measured to within a beat, so a delay of about a whole beat
+        /// looks like a small error. Wireless audio adds 150–300 ms: at 200 BPM (300 ms beats) a 250 ms delay would read as
+        /// 50 ms early and be recommended. At 120 BPM only a 350–650 ms delay can alias, which is rare.
+        /// </summary>
+        public const double AUDIO_MAX_BPM = 120;
+
+        /// <summary>The fastest tempo allowed in <paramref name="mode"/>.</summary>
+        public static double MaxBpmFor(OffsetTestMode mode) => mode == OffsetTestMode.Audio ? AUDIO_MAX_BPM : MAX_BPM;
         public const double DEFAULT_BPM = 120;
 
         public OffsetTestMode Mode { get; }
