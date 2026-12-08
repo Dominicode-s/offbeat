@@ -51,6 +51,12 @@ namespace Offbeat.Game.Screens
         private Presence.RichPresence? presence { get; set; }
 
         [Resolved(CanBeNull = true)]
+        private LocalDatabase? database { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private RunStore? runs { get; set; }
+
+        [Resolved(CanBeNull = true)]
         private Clipboard? clipboard { get; set; }
 
         /// <summary>How the server's reached (tests swap it).</summary>
@@ -144,6 +150,14 @@ namespace Offbeat.Game.Screens
             };
 
             refresh();
+        }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+
+            // Before anything's saved: what's already earned isn't news (only matters the very first time).
+            new Progress.AchievementTracker(database, runs, profiles, plans).Prime();
         }
 
         private Drawable reminderSettings()
@@ -571,6 +585,19 @@ namespace Offbeat.Game.Screens
                 : !complete
                 ? "Session not counted: it needs a finished run of every drill. It'll be waiting next time."
                 : targets == 0 ? "Session done." : $"Session done: {met} of {targets} targets met.";
+
+            if (complete)
+            {
+                // A plan finished, or anything earned in the session: worked out off the update thread.
+                var tracker = new Progress.AchievementTracker(database, runs, profiles, plans);
+                Task.Run(tracker.TakeNew).ContinueWith(t => Schedule(() =>
+                {
+                    if (!t.IsCompletedSuccessfully)
+                        Logger.Error(t.Exception, "Couldn't check achievements.");
+                    else if (t.Result.Count > 0)
+                        message.Text += " Achievement" + (t.Result.Count > 1 ? "s" : string.Empty) + ": " + string.Join(", ", t.Result.Select(a => a.Achievement.Title)) + ".";
+                }), TaskScheduler.Default);
+            }
         }
 
         private void delete(PlanEntry entry)

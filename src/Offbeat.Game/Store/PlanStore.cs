@@ -190,6 +190,18 @@ namespace Offbeat.Game.Store
                 ? DateTimeOffset.FromUnixTimeMilliseconds(ms)
                 : null;
 
+        /// <summary>When plans were finished (their last session recorded), oldest first.</summary>
+        public IReadOnlyList<DateTimeOffset> PlansFinishedAt() => database.Version < 7 ? Array.Empty<DateTimeOffset>() : database.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "SELECT finished_at FROM plans_finished ORDER BY finished_at";
+            using var r = command.ExecuteReader();
+            var finished = new List<DateTimeOffset>();
+            while (r.Read())
+                finished.Add(DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(0)));
+            return finished;
+        });
+
         /// <summary>The next session to do (past the last means the plan's finished).</summary>
         public int NextSession(string key)
         {
@@ -216,6 +228,19 @@ namespace Offbeat.Game.Store
                 command.Parameters.AddWithValue("$targets", targets);
                 return command.ExecuteNonQuery();
             });
+
+            // Its last session: the plan's finished (as it stands now).
+            if (database.Version >= 7 && Find(key) is PlanEntry plan && sessionIndex == plan.Plan.Sessions.Count - 1)
+            {
+                database.Use(c =>
+                {
+                    using var command = c.CreateCommand();
+                    command.CommandText = "INSERT INTO plans_finished (plan_name, finished_at) VALUES ($name, $at)";
+                    command.Parameters.AddWithValue("$name", plan.Plan.Name);
+                    command.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    return command.ExecuteNonQuery();
+                });
+            }
         }
 
         /// <summary>Starts a plan again from its first session (its history is kept).</summary>

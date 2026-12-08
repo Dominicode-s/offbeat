@@ -179,6 +179,9 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("longest", () => screen.LongestStreak!.Value == "4 days");
             AddAssert("this week: Monday and Tuesday", () => screen.ThisWeek!.Value.StartsWith("2/7 days, 3 runs", StringComparison.Ordinal));
             AddAssert("total in the calendar", () => screen.Heatmap!.Readout == "8 runs in the last 26 weeks");
+            AddAssert("achievements listed", () => screen.AchievementLines.Count == Core.Progress.Achievements.ALL.Count
+                                                   && screen.AchievementLines.Contains("Off the mark: Earned 30 Nov 2026")
+                                                   && screen.AchievementLines.Contains("Stream 200: Finish a stream of 64 notes or more at 200 BPM, with 90% accuracy."));
             AddStep("inspect yesterday", () => screen.Heatmap!.Inspect(new DateOnly(2026, 12, 8)));
             AddAssert("its runs", () => screen.Heatmap!.Readout == "Tue 8 Dec 2026 · 2 runs");
             AddStep("clean up", () =>

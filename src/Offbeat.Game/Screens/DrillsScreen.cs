@@ -41,6 +41,18 @@ namespace Offbeat.Game.Screens
         private Presence.RichPresence? presence { get; set; }
 
         [Resolved(CanBeNull = true)]
+        private LocalDatabase? database { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private PlanStore? plans { get; set; }
+
+        /// <summary>Whether the last run's achievements have been worked out (for tests).</summary>
+        public bool AchievementsChecked { get; private set; }
+
+        /// <summary>Achievements the last run earned (for tests).</summary>
+        public IReadOnlyList<Core.Progress.Earned> LastAchievements { get; private set; } = Array.Empty<Core.Progress.Earned>();
+
+        [Resolved(CanBeNull = true)]
         private RunStore? runs { get; set; }
 
         [Resolved(CanBeNull = true)]
@@ -166,6 +178,9 @@ namespace Offbeat.Game.Screens
         protected override void LoadComplete()
         {
             base.LoadComplete();
+
+            // Before anything's saved: what's already earned isn't news (only matters the very first time).
+            new Progress.AchievementTracker(database, runs, store, plans).Prime();
 
             if (submissions?.TakePlayRequest() is Online.RankedDrillInfo request)
             {
@@ -398,6 +413,9 @@ namespace Offbeat.Game.Screens
         private void showSummary(DrillRun run)
         {
             presence?.Stopped();
+
+            // This run's, or none: a failed save mustn't leave the last run's to be submitted again.
+            LastSaved = null;
             Scheduler.AddDelayed(() =>
             {
                 if (Player?.Run == run)
@@ -429,15 +447,46 @@ namespace Offbeat.Game.Screens
 
             showResults(run, Player!.Settings.Keys, best?.Summary, saved, fromHistory: false);
 
+            var note = footnote;
+            string online = string.Empty, achieved = string.Empty;
+            void showNote()
+            {
+                if (note.Parent != null)
+                    note.Text = string.Join(" ", new[] { saved, online, achieved }.Where(t => t.Length > 0));
+            }
+
             // A ranked drill's run goes to the leaderboard too.
             if (LastSaved is StoredRun stored && submissions != null)
             {
-                var note = footnote;
                 submissions.Submit(stored, message =>
                 {
-                    if (note.Parent != null)
-                        note.Text = $"{saved} {message}";
+                    online = message;
+                    showNote();
                 });
+            }
+
+            // Achievements: worked out from the whole history, so off the update thread.
+            LastAchievements = Array.Empty<Core.Progress.Earned>();
+            AchievementsChecked = false;
+            if (LastSaved != null)
+            {
+                var tracker = new Progress.AchievementTracker(database, runs, store, plans);
+                Task.Run(tracker.TakeNew).ContinueWith(t => Schedule(() =>
+                {
+                    AchievementsChecked = true;
+                    if (!t.IsCompletedSuccessfully)
+                    {
+                        Logger.Error(t.Exception, "Couldn't check achievements.");
+                        return;
+                    }
+
+                    LastAchievements = t.Result;
+                    if (t.Result.Count > 0)
+                    {
+                        achieved = "Achievement" + (t.Result.Count > 1 ? "s" : string.Empty) + ": " + string.Join(", ", t.Result.Select(a => a.Achievement.Title)) + ".";
+                        showNote();
+                    }
+                }), TaskScheduler.Default);
             }
         }
 
