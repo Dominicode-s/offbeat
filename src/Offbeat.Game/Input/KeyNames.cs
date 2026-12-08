@@ -5,6 +5,16 @@ namespace Offbeat.Game.Input
     /// <summary>Names for keys and buttons, for showing the player.</summary>
     public static class KeyNames
     {
+        /// <summary>A key's name, telling left from right where the scan code does (they share a virtual-key code).</summary>
+        public static string Of(ushort code, ushort scanCode, bool button) => button ? Of(code, true) : scanCode switch
+        {
+            0x36 => "Right Shift",
+            0xE01D => "Right Ctrl",
+            0xE038 => "Right Alt",
+            0xE01C => "Num Enter",
+            _ => Of(code),
+        };
+
         public static string Of(ushort code, bool button) => button
             ? (MouseButton)code switch
             {
@@ -31,6 +41,7 @@ namespace Offbeat.Game.Input
             0xA3 => "Right Ctrl",
             0x12 or 0xA4 => "Alt",
             0xA5 => "Right Alt",
+            0x5B or 0x5C => "Win",
             0x14 => "Caps Lock",
             0x1B => "Esc",
             0x20 => "Space",

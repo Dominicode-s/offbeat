@@ -125,6 +125,10 @@ namespace Offbeat.Game.Screens
         {
             nameOf(e.Device, !e.IsKey);
 
+            // Rollover tracks releases throughout, so a key let go during the comparison isn't left "held".
+            if (!Comparing || !e.IsPress)
+                Rollover.Add(e);
+
             if (Comparing)
             {
                 if (e.IsKey && e.IsPress && e.Code == vk_escape)
@@ -139,7 +143,6 @@ namespace Offbeat.Game.Screens
             }
 
             Keys.Add(e);
-            Rollover.Add(e);
         }
 
         private void toggleComparison()
@@ -147,6 +150,12 @@ namespace Offbeat.Game.Screens
             if (Comparing)
             {
                 stopComparison("Stopped.");
+                return;
+            }
+
+            if (timedInput?.IsPrecise != true)
+            {
+                comparisonStatus.Text = "Precise input isn't available, so taps can't be timed. Restart Offbeat and try again.";
                 return;
             }
 
@@ -158,6 +167,7 @@ namespace Offbeat.Game.Screens
             }
 
             Comparison.Reset();
+            Keys.ForgetHeld();
             metronome.Volume = 1;
             metronome.Start(BPM, TimeSpan.FromSeconds(1), accentEvery: 4);
             comparisonEnds = TimingClock.Now + (long)COMPARISON_LENGTH.TotalMilliseconds * 1_000_000;
@@ -173,7 +183,14 @@ namespace Offbeat.Game.Screens
         {
             metronome?.Stop();
             Comparing = false;
-            Scheduler.AddDelayed(() => shell?.InputLocked = false, 500);
+            Keys.ForgetHeld();
+
+            // A moment before clicks work again, so the last tap of the run can't press anything.
+            Scheduler.AddDelayed(() =>
+            {
+                if (!Comparing)
+                    shell?.InputLocked = false;
+            }, 500);
             comparisonButton.Text = "Start";
             comparisonStatus.Text = message;
             refresh(force: true);
@@ -182,7 +199,7 @@ namespace Offbeat.Game.Screens
         private void onMetronomeChanged(Metronome? replacement)
         {
             if (Comparing)
-                Schedule(() => stopComparison("The audio device changed, so the comparison stopped."));
+                stopComparison("The audio device changed, so the comparison stopped.");
         }
 
         protected override void Update()
@@ -203,41 +220,44 @@ namespace Offbeat.Game.Screens
 
             showKeys();
 
-            rolloverNow.Text = Rollover.Held.Count == 0 ? "Held now: none" : "Held now: " + string.Join(" ", Rollover.Held.Select(h => KeyNames.Of(h.Code)));
+            rolloverNow.Text = Rollover.Held.Count == 0 ? "Held now: none" : "Held now: " + string.Join(" ", Rollover.Held.Select(h => KeyNames.Of(h.Code, h.ScanCode, false)));
             rolloverMost.Text = Rollover.MostHeld == 0
                 ? "Most at once: –"
-                : $"Most at once: {Rollover.MostHeld.ToString(invariant)} ({string.Join(" ", Rollover.MostHeldKeys.Select(KeyNames.Of))})";
+                : $"Most at once: {Rollover.MostHeld.ToString(invariant)} ({string.Join(" ", Rollover.MostHeldKeys.Select(k => KeyNames.Of(k.Code, k.ScanCode, false)))})";
 
             showComparison();
         }
 
         private void showKeys()
         {
-            keyTable.Clear();
-            keyLines.Clear();
+            // Nothing new is taken in during the comparison: leave the table be.
+            if (Comparing && keyLines.Count > 0)
+                return;
+
+            var lines = new List<string>();
             var keys = Keys.Keys;
             if (keys.Count == 0)
-            {
-                line(keyTable, keyLines, "Nothing pressed yet.");
-                return;
-            }
+                lines.Add("Nothing pressed yet.");
 
             var polling = Keys.Polling;
             foreach (var group in keys.GroupBy(k => k.Device))
             {
                 var estimate = polling.TryGetValue(group.Key, out var p) ? p : default;
-                string rate = !estimate.IsEnough ? $"polling: press more ({estimate.Events.ToString(invariant)} of {PollingEstimate.MIN_EVENTS.ToString(invariant)} events)"
+                string rate = group.Key == 0 ? "sent by software, so no polling rate"
+                    : !estimate.IsEnough ? $"polling: keep pressing ({estimate.Gaps.ToString(invariant)} of {PollingEstimate.MIN_GAPS.ToString(invariant)})"
                     : estimate.Hz is double hz ? $"polling about {hz.ToString("0", invariant)} Hz"
-                    : "polling: faster than 8000 Hz or too uneven to tell";
-                line(keyTable, keyLines, $"{nameOf(group.Key, group.First().IsButton)} · {rate}");
+                    : "polling: too uneven to tell";
+                lines.Add($"{nameOf(group.Key, group.First().IsButton)} · {rate}");
 
                 foreach (var key in group)
                 {
                     string chatter = key.Chatter == 0 ? "no chatter" : $"chatter on {key.Chatter.ToString(invariant)} of {key.Presses.ToString(invariant)} presses";
                     string gap = key.ShortestGapNanos is long g ? $", quickest re-press {(g / 1e6).ToString("0.0", invariant)} ms" : string.Empty;
-                    line(keyTable, keyLines, $"    {KeyNames.Of(key.Code, key.IsButton)}: {key.Presses.ToString(invariant)} presses, {chatter}{gap}");
+                    lines.Add($"    {KeyNames.Of(key.Code, key.ScanCode, key.IsButton)}: {key.Presses.ToString(invariant)} presses, {chatter}{gap}");
                 }
             }
+
+            show(keyTable, keyLines, lines);
         }
 
         private void showComparison()
@@ -248,23 +268,44 @@ namespace Offbeat.Game.Screens
                 comparisonStatus.Text = $"{left.ToString(invariant)} s left. Switch inputs halfway.";
             }
 
-            comparisonTable.Clear();
-            comparisonLines.Clear();
-            foreach (var input in Comparison.Inputs)
+            var lines = new List<string>();
+            var inputs = Comparison.Inputs;
+            var reference = inputs.FirstOrDefault(i => i.Stats.Count >= DeviceComparison.MIN_TAPS);
+            foreach (var input in inputs)
             {
-                string name = nameOf(input.Device, input.IsButton);
+                string name = inputName(input);
                 if (input.Stats.Count < DeviceComparison.MIN_TAPS)
                 {
-                    line(comparisonTable, comparisonLines, $"{name}: {input.Stats.Count.ToString(invariant)} taps (needs {DeviceComparison.MIN_TAPS.ToString(invariant)})");
+                    lines.Add($"{name}: {input.Stats.Count.ToString(invariant)} taps (needs {DeviceComparison.MIN_TAPS.ToString(invariant)})");
                     continue;
                 }
 
-                string versus = Comparison.LatencyVersusFirst(input) is double d
-                    ? $", {Math.Abs(d / 1e6).ToString("0.0", invariant)} ms {(d >= 0 ? "slower" : "quicker")} than {nameOf(Comparison.Inputs.First(i => i.Stats.Count >= DeviceComparison.MIN_TAPS).Device, Comparison.Inputs.First(i => i.Stats.Count >= DeviceComparison.MIN_TAPS).IsButton)}"
+                string versus = reference != null && reference != input
+                    ? $", {Math.Abs((input.Stats.MeanNanos - reference.Stats.MeanNanos) / 1e6).ToString("0.0", invariant)} ms "
+                      + $"{(input.Stats.MeanNanos >= reference.Stats.MeanNanos ? "slower" : "quicker")} than {inputName(reference)}"
                     : string.Empty;
-                line(comparisonTable, comparisonLines, $"{name}: {input.Stats.Count.ToString(invariant)} taps, mean {(input.Stats.MeanNanos / 1e6).ToString("+0.0;-0.0;0.0", invariant)} ms, "
-                                             + $"UR {input.Stats.UnstableRate.ToString("0", invariant)}{versus}");
+                lines.Add($"{name}: {input.Stats.Count.ToString(invariant)} taps, mean {(input.Stats.MeanNanos / 1e6).ToString("+0.0;-0.0;0.0", invariant)} ms, "
+                          + $"UR {input.Stats.UnstableRate.ToString("0", invariant)}{versus}");
             }
+
+            show(comparisonTable, comparisonLines, lines);
+        }
+
+        /// <summary>Injected input (device 0) can be keys and buttons at once: say which.</summary>
+        private string inputName(DeviceTaps input) =>
+            input.Device == 0 ? (input.IsButton ? "Software clicks" : "Software keys") : nameOf(input.Device, input.IsButton);
+
+        /// <summary>Rebuilds a table only when its lines change: every rebuild makes a sprite per word.</summary>
+        private static void show(TextFlowContainer table, List<string> shown, List<string> lines)
+        {
+            if (lines.SequenceEqual(shown))
+                return;
+
+            shown.Clear();
+            shown.AddRange(lines);
+            table.Clear();
+            foreach (string text in lines)
+                table.AddParagraph(text);
         }
 
         /// <summary>"Keyboard", "Mouse or pen", numbered when there's more than one of a kind.</summary>
@@ -272,6 +313,9 @@ namespace Offbeat.Game.Screens
         {
             if (deviceNames.TryGetValue(device, out string? name))
                 return name;
+
+            if (device == 0)
+                return "Software input";
 
             string kind = button ? "Mouse or pen" : "Keyboard";
             int same = deviceNames.Values.Count(n => n.StartsWith(kind, StringComparison.Ordinal));
@@ -295,12 +339,6 @@ namespace Offbeat.Game.Screens
             timedInput?.EventReceived -= onInput;
             metronomeHost?.MetronomeChanged -= onMetronomeChanged;
             base.Dispose(isDisposing);
-        }
-
-        private static void line(TextFlowContainer table, List<string> lines, string text)
-        {
-            lines.Add(text);
-            table.AddParagraph(text);
         }
 
         private static SpriteText text() => new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER };

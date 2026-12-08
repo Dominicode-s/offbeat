@@ -19,7 +19,7 @@ namespace Offbeat.Core.Hardware
     /// </summary>
     public sealed class DeviceComparison
     {
-        /// <summary>Taps discarded each time the player switches to an input (they settle in again).</summary>
+        /// <summary>Taps discarded when an input is first used (while the player settles in with it).</summary>
         public const int WARM_UP_TAPS = 4;
 
         /// <summary>Taps an input needs before its figure's shown.</summary>

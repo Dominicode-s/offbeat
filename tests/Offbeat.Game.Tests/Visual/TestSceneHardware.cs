@@ -36,7 +36,7 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("nothing yet", () => text().Contains("Nothing pressed yet."));
             AddStep("clean presses of Z on a 1000 Hz keyboard, and one bounce of X", () =>
             {
-                for (int i = 0; i < 20; i++)
+                for (int i = 0; i < 40; i++)
                 {
                     long t = 1_000 * ms + i * 151 * ms;
                     screen.Receive(new TimedInputEvent(t, 7, InputKind.KeyDown, 0x5A, 0x2C));
@@ -48,7 +48,7 @@ namespace Offbeat.Game.Tests.Visual
                 screen.Receive(new TimedInputEvent(9_042 * ms, 7, InputKind.KeyDown, 0x58, 0x2D));
                 screen.Receive(new TimedInputEvent(9_060 * ms, 7, InputKind.KeyUp, 0x58, 0x2D));
             });
-            AddUntilStep("Z clean", () => text().Contains("Z: 20 presses, no chatter, quickest re-press 106.0 ms"));
+            AddUntilStep("Z clean", () => text().Contains("Z: 40 presses, no chatter, quickest re-press 106.0 ms"));
             AddUntilStep("X chattered", () => text().Contains("X: 2 presses, chatter on 1 of 2 presses, quickest re-press 2.0 ms"));
             AddUntilStep("polled at 1000 Hz", () => text().Contains("Keyboard · polling about 1000 Hz"));
             AddStep("clear", () => screen.ChildrenOfType<Graphics.OffbeatButton>().First(b => b.Text == "Clear").TriggerClick());
@@ -68,10 +68,10 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
-        public void TestComparisonNeedsTheAudioClock()
+        public void TestComparisonNeedsPreciseInput()
         {
             AddStep("start", () => screen.ChildrenOfType<Graphics.OffbeatButton>().First(b => b.Text == "Start").TriggerClick());
-            AddAssert("not without audio", () => !screen.Comparing && screen.ComparisonStatus.Contains("audio clock isn't ready"));
+            AddAssert("not without precise input", () => !screen.Comparing && screen.ComparisonStatus.Contains("Precise input isn't available"));
         }
 
         private string text() => string.Join(" | ", screen.ChildrenOfType<SpriteText>().Where(t => t.IsPresent).Select(t => t.Text.ToString())
