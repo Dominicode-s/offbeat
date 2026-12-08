@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Offbeat.Core.Input;
 using Offbeat.Game.Audio;
@@ -21,6 +22,9 @@ namespace Offbeat.Game
         private OffbeatShell shell = null!;
         private LocalDatabase? database;
         private DependencyContainer dependencies = null!;
+
+        /// <summary>The rail destination to open first, by title (case-insensitive); Home if null or unknown.</summary>
+        public string? InitialScreen { get; init; }
 
         public OffbeatGame()
             : this(NullTimedInputSource.INSTANCE)
@@ -56,18 +60,18 @@ namespace Offbeat.Game
             foreach (var mouse in host.AvailableInputHandlers.OfType<MouseHandler>())
                 mouse.UseRelativeMode.Value = false;
 
-            Child = shell = new OffbeatShell();
+            // The input pump and metronome host first: children update in order, so this frame's input events are
+            // delivered before any screen's Update runs.
+            Children = new Drawable[] { timedInput, metronome, shell = new OffbeatShell() };
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Timing", () => new TimingScreen());
-            Add(timedInput);
-            Add(metronome);
         }
 
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
-            shell.Navigate(0);
+            shell.Navigate(Math.Max(0, shell.Rail.Items.ToList().FindIndex(i => string.Equals(i.Title, InitialScreen, StringComparison.OrdinalIgnoreCase))));
         }
 
         protected override void Dispose(bool isDisposing)
