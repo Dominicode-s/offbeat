@@ -64,7 +64,8 @@ namespace Offbeat.Game.Graphics
             {
                 selected = value;
                 label.Font = OffbeatFont.Sans(OffbeatFont.BODY, value ? FontWeight.Medium : FontWeight.Regular);
-                shade.Alpha = value ? 1 : IsHovered ? 1 : 0;
+                // A fade, not a set: it replaces a hover-off fade still running, which would otherwise end at 0.
+                shade.FadeTo(value || IsHovered ? 1 : 0, 80);
             }
         }
 

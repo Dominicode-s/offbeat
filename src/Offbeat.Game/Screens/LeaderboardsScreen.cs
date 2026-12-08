@@ -81,6 +81,7 @@ namespace Offbeat.Game.Screens
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Full,
+                        Spacing = new osuTK.Vector2(8),
                     },
                     new FillFlowContainer
                     {

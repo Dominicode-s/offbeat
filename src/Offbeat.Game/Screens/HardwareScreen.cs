@@ -100,7 +100,7 @@ namespace Offbeat.Game.Screens
                             refresh(force: true);
                         })),
                     section("Input latency",
-                        "Tap along to the beat with one input for half a minute, then with another (keyboard, then pen or mouse). "
+"Tap along to the beat for half a minute with one input, say your keyboard, then with another, such as your pen or mouse. "
                         + "You tap the same way with both, so the difference is the inputs' own latency. Escape stops.",
                         comparisonButton = new OffbeatButton("Start", toggleComparison, primary: true),
                         comparisonStatus = text(),
