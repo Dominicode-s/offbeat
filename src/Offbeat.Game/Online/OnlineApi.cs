@@ -34,6 +34,13 @@ namespace Offbeat.Game.Online
         }
     }
 
+    /// <summary>One player's best run on a leaderboard.</summary>
+    public sealed record BoardEntry(long Rank, Player Player, long RunId, double Accuracy, double KeyedAccuracy, double UnstableRate,
+                                    double TapsPerSecond, double TopBpm, double TopSetUnstableRate, DateTimeOffset SubmittedAt);
+
+    /// <summary>A page of a leaderboard, and where the viewer stands on it.</summary>
+    public sealed record Board(long DrillId, string Title, string Scope, string? Filter, int Page, int PageSize, long Total, IReadOnlyList<BoardEntry> Entries, BoardEntry? Me);
+
     /// <summary>What the server made of a submitted run: "ok", or "flagged" (kept for a person to review).</summary>
     public sealed record SubmittedRun(long RunId, string Status, IReadOnlyList<string> Flags, double Accuracy, double UnstableRate, double TapsPerSecond, double TopBpm);
 
@@ -57,7 +64,7 @@ namespace Offbeat.Game.Online
         /// <summary>The server said the session isn't (or is no longer) valid.</summary>
         public bool Unauthorised { get; init; }
 
-        /// <summary>Trying again won't help (e.g. the client is too old).</summary>
+        /// <summary>Trying again won't help: the server refused it (400), the client is too old, or it's gone.</summary>
         public bool Permanent { get; init; }
     }
 
@@ -124,6 +131,43 @@ namespace Offbeat.Game.Online
             }
         }
 
+        /// <summary>A page of a ranked drill's leaderboard ("global", "country", "bracket" or "friends").</summary>
+        public Task<Board> LeaderboardAsync(long drillId, string scope, int page, string? session, CancellationToken cancellation)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, $"v1/leaderboards/{drillId}?scope={Uri.EscapeDataString(scope)}&page={page}");
+            if (session != null)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session);
+            return send(request, OnlineJsonContext.Default.Board, cancellation);
+        }
+
+        /// <summary>The players you follow.</summary>
+        public Task<List<Player>> FriendsAsync(string session, CancellationToken cancellation)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "v1/friends");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session);
+            return send(request, OnlineJsonContext.Default.ListPlayer, cancellation);
+        }
+
+        /// <summary>Follows (or stops following) a player, for the friends leaderboard.</summary>
+        public async Task SetFollowingAsync(string session, long playerId, bool follow, CancellationToken cancellation)
+        {
+            using var request = new HttpRequestMessage(follow ? HttpMethod.Put : HttpMethod.Delete, $"v1/friends/{playerId}");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session);
+
+            try
+            {
+                using var response = await http.SendAsync(request, cancellation).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                    throw new OnlineException("Your session has ended. Sign in again.") { Unauthorised = true };
+                if (!response.IsSuccessStatusCode)
+                    throw new OnlineException($"The server answered {(int)response.StatusCode}.");
+            }
+            catch (HttpRequestException e)
+            {
+                throw new OnlineException("Couldn't reach the server.", e);
+            }
+        }
+
         public Task<Player> MeAsync(string session, CancellationToken cancellation)
         {
             var request = new HttpRequestMessage(HttpMethod.Get, "v1/me");
@@ -139,6 +183,25 @@ namespace Offbeat.Game.Online
         }
 
         public void Dispose() => http.Dispose();
+
+        /// <summary>The server's own explanation (RFC 7807 problem details' "detail"), if it gave one.</summary>
+        private static async Task<string?> problemDetail(HttpResponseMessage response, CancellationToken cancellation)
+        {
+            try
+            {
+                string body = await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false);
+                using var json = System.Text.Json.JsonDocument.Parse(body);
+                return json.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                       && json.RootElement.TryGetProperty("detail", out var detail) && detail.ValueKind == System.Text.Json.JsonValueKind.String
+                       && detail.GetString() is { Length: > 0 and < 300 } text
+                    ? text
+                    : null;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
 
         private const string already = "already submitted";
 
@@ -163,7 +226,7 @@ namespace Offbeat.Game.Online
                     if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge)
                         throw new OnlineException("The server doesn't take that (any more).") { Permanent = true };
                     if (response.StatusCode == HttpStatusCode.BadRequest)
-                        throw new OnlineException("The server didn't accept that. Try again.");
+                        throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "The server didn't accept that.") { Permanent = true };
                     if (!response.IsSuccessStatusCode)
                         throw new OnlineException($"The server answered {(int)response.StatusCode}.");
 
@@ -201,6 +264,8 @@ namespace Offbeat.Game.Online
     [JsonSerializable(typeof(SubmitBody))]
     [JsonSerializable(typeof(SubmittedRun))]
     [JsonSerializable(typeof(List<RankedDrillInfo>))]
+    [JsonSerializable(typeof(Board))]
+    [JsonSerializable(typeof(List<Player>))]
     internal sealed partial class OnlineJsonContext : JsonSerializerContext
     {
     }

@@ -38,6 +38,9 @@ namespace Offbeat.Game.Graphics
 
         public event Action<T>? Changed;
 
+        /// <summary>The values that can be chosen.</summary>
+        public IReadOnlyList<T> Options => options.Select(o => o.Value).ToList();
+
         /// <summary>The selected value. Setting a value that isn't one of the options is ignored.</summary>
         public T Current
         {

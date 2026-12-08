@@ -84,6 +84,19 @@ namespace Offbeat.Game.Online
             }
         }
 
+        /// <summary>A ranked drill the player chose to play (from the leaderboards), for the Drills screen to pick up.</summary>
+        public RankedDrillInfo? PlayRequest { get; private set; }
+
+        public void RequestPlay(RankedDrillInfo drill) => PlayRequest = drill ?? throw new ArgumentNullException(nameof(drill));
+
+        /// <summary>Takes the play request, if there is one.</summary>
+        public RankedDrillInfo? TakePlayRequest()
+        {
+            var request = PlayRequest;
+            PlayRequest = null;
+            return request;
+        }
+
         /// <summary>The ranked drill a run was, if it was exactly one (spec, seed and OD).</summary>
         public static RankedDrillInfo? Match(IEnumerable<RankedDrillInfo> drills, DrillSpec spec, double od) =>
             drills.FirstOrDefault(d => d.OverallDifficulty == od && d.TryReadSpec() is DrillSpec s && s == spec);
@@ -203,7 +216,7 @@ namespace Offbeat.Game.Online
                     ? "Sent to the leaderboard."
                     : "Sent to the leaderboard, where it's waiting for a review before it's shown.";
             }
-            catch (OnlineException e) when (e.Permanent || (!e.Unauthorised && e.Message.StartsWith("The server didn't accept", StringComparison.Ordinal)))
+            catch (OnlineException e) when (e.Permanent)
             {
                 runs.SetSubmission(id, "error: " + e.Message);
                 return e.Message;

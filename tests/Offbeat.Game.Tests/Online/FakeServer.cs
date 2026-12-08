@@ -12,6 +12,15 @@ namespace Offbeat.Game.Tests.Online
     public sealed class FakeServer : HttpMessageHandler
     {
         public const string CODE = "the-code";
+        /// <summary>A board of two, with the viewer (player 7) 120th, off the page.</summary>
+        public const string BOARD = """
+            {"drillId":3,"title":"Stream","scope":"global","filter":null,"page":1,"pageSize":50,"total":120,
+             "entries":[
+               {"rank":1,"player":{"id":1,"osuId":11,"username":"best","country":"KR","globalRank":5},"runId":10,"accuracy":1,"keyedAccuracy":1,"unstableRate":60,"tapsPerSecond":0,"topBpm":0,"topSetUnstableRate":0,"submittedAt":"2026-12-01T10:00:00Z"},
+               {"rank":2,"player":{"id":2,"osuId":12,"username":"second","country":"GB","globalRank":50},"runId":11,"accuracy":0.99,"keyedAccuracy":0.99,"unstableRate":70,"tapsPerSecond":0,"topBpm":0,"topSetUnstableRate":0,"submittedAt":"2026-12-02T10:00:00Z"}],
+             "me":{"rank":120,"player":{"id":7,"osuId":2,"username":"peppy","country":"AU","globalRank":123},"runId":99,"accuracy":0.9,"keyedAccuracy":0.9,"unstableRate":120,"tapsPerSecond":0,"topBpm":0,"topSetUnstableRate":0,"submittedAt":"2026-12-03T10:00:00Z"}}
+            """;
+
         public const string ME = """{"id":7,"osuId":2,"username":"peppy","country":"AU","globalRank":123}""";
 
         public HttpStatusCode MeStatus { get; set; } = HttpStatusCode.OK;
@@ -33,6 +42,12 @@ namespace Offbeat.Game.Tests.Online
         public HttpStatusCode RunsStatus { get; set; } = HttpStatusCode.Created;
         public string RunStatus { get; set; } = "ok";
         public int Submitted { get; private set; }
+
+        /// <summary>Players followed via the API.</summary>
+        public System.Collections.Generic.HashSet<long> Following { get; } = new System.Collections.Generic.HashSet<long>();
+
+        /// <summary>The last leaderboard query string.</summary>
+        public string? LastBoardQuery { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -61,7 +76,24 @@ namespace Offbeat.Game.Tests.Online
                     Submitted++;
                     return RunsStatus == HttpStatusCode.Created
                         ? json(HttpStatusCode.Created, "{\"runId\":" + Submitted + ",\"status\":\"" + RunStatus + "\",\"flags\":[],\"accuracy\":1,\"unstableRate\":50,\"tapsPerSecond\":0,\"topBpm\":0}")
-                        : new HttpResponseMessage(RunsStatus);
+                        : RunsStatus == HttpStatusCode.BadRequest
+                            ? json(HttpStatusCode.BadRequest, "{\"title\":\"Bad Request\",\"status\":400,\"detail\":\"Nothing was played.\"}")
+                            : new HttpResponseMessage(RunsStatus);
+
+                case "/v1/leaderboards/3":
+                    LastBoardQuery = request.RequestUri.Query;
+                    return json(HttpStatusCode.OK, BOARD);
+
+                case "/v1/friends":
+                    return json(HttpStatusCode.OK, "[]");
+
+                case var path when path.StartsWith("/v1/friends/", StringComparison.Ordinal):
+                    long id = long.Parse(path["/v1/friends/".Length..], System.Globalization.CultureInfo.InvariantCulture);
+                    if (request.Method == HttpMethod.Put)
+                        Following.Add(id);
+                    else
+                        Following.Remove(id);
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
 
                 case "/v1/me":
                     return MeStatus == HttpStatusCode.OK ? json(HttpStatusCode.OK, ME) : new HttpResponseMessage(MeStatus);
