@@ -592,7 +592,9 @@ namespace Offbeat.Game.Screens
                 var tracker = new Progress.AchievementTracker(database, runs, profiles, plans);
                 Task.Run(tracker.TakeNew).ContinueWith(t => Schedule(() =>
                 {
-                    if (t.IsCompletedSuccessfully && t.Result.Count > 0)
+                    if (!t.IsCompletedSuccessfully)
+                        Logger.Error(t.Exception, "Couldn't check achievements.");
+                    else if (t.Result.Count > 0)
                         message.Text += " Achievement" + (t.Result.Count > 1 ? "s" : string.Empty) + ": " + string.Join(", ", t.Result.Select(a => a.Achievement.Title)) + ".";
                 }), TaskScheduler.Default);
             }

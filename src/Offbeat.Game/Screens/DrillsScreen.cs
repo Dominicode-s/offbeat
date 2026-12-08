@@ -413,6 +413,9 @@ namespace Offbeat.Game.Screens
         private void showSummary(DrillRun run)
         {
             presence?.Stopped();
+
+            // This run's, or none: a failed save mustn't leave the last run's to be submitted again.
+            LastSaved = null;
             Scheduler.AddDelayed(() =>
             {
                 if (Player?.Run == run)
