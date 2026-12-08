@@ -97,6 +97,25 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
+        public void TestInputLockBlocksNavigation()
+        {
+            AddStep("lock", () => shell.InputLocked = true);
+            AddStep("click Timing", () =>
+            {
+                InputManager.MoveMouseTo(shell.Rail.Items.Single(i => i.Title == "Timing"));
+                InputManager.Click(osuTK.Input.MouseButton.Left);
+            });
+            AddWaitStep("let it settle", 5);
+            AddAssert("still on home", () => shell.CurrentScreen is HomeScreen);
+            AddStep("unlock and click", () =>
+            {
+                shell.InputLocked = false;
+                InputManager.Click(osuTK.Input.MouseButton.Left);
+            });
+            AddUntilStep("timing is shown", () => shown<TimingScreen>());
+        }
+
+        [Test]
         public void TestReselectingCurrentDoesNothing()
         {
             OffbeatScreen? before = null;

@@ -64,6 +64,7 @@ namespace Offbeat.Game
             // delivered before any screen's Update runs.
             Children = new Drawable[] { timedInput, metronome, shell = new OffbeatShell() };
             shell.AddDestination("Home", () => new HomeScreen());
+            shell.AddDestination("Offset", () => new OffsetScreen());
             shell.AddDestination("Timing", () => new TimingScreen());
         }
 

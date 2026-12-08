@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Screens;
+using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Input.Events;
 using osu.Framework.Screens;
 
 namespace Offbeat.Game.Shell
@@ -24,6 +26,7 @@ namespace Offbeat.Game.Shell
         private readonly ScreenStack stack;
         private int current = -1;
         private int? pending;
+        private readonly InputBlocker blocker;
 
         public OffbeatShell()
         {
@@ -39,6 +42,7 @@ namespace Offbeat.Game.Shell
                     Padding = new MarginPadding { Left = NavigationRail.WIDTH },
                     Child = stack = new ScreenStack { RelativeSizeAxes = Axes.Both },
                 },
+                blocker = new InputBlocker(),
             };
 
             Rail.Selected += Navigate;
@@ -53,6 +57,23 @@ namespace Offbeat.Game.Shell
         }
 
         public NavigationRail Rail { get; }
+
+        /// <summary>
+        /// Blocks all clicks and hovers across the app (rail included). Used while a test runs, when mouse buttons are taps:
+        /// a tap must never press a button or navigate away.
+        /// </summary>
+        public bool InputLocked
+        {
+            get => blocker.Active;
+            set => blocker.Active = value;
+        }
+
+        protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent)
+        {
+            var dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
+            dependencies.Cache(this);
+            return dependencies;
+        }
 
         public OffbeatScreen? CurrentScreen => stack.CurrentScreen as OffbeatScreen;
 
@@ -104,6 +125,25 @@ namespace Offbeat.Game.Shell
             stack.CurrentScreen?.Exit();
             current = index;
             stack.Push(destinations[index]());
+        }
+
+        private sealed partial class InputBlocker : Drawable
+        {
+            public InputBlocker()
+            {
+                RelativeSizeAxes = Axes.Both;
+                AlwaysPresent = true;
+            }
+
+            public bool Active { get; set; }
+
+            public override bool HandlePositionalInput => Active;
+
+            protected override bool OnMouseDown(MouseDownEvent e) => true;
+
+            protected override bool OnClick(ClickEvent e) => true;
+
+            protected override bool OnHover(HoverEvent e) => true;
         }
     }
 }
