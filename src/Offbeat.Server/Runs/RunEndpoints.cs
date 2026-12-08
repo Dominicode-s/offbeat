@@ -55,6 +55,7 @@ namespace Offbeat.Server.Runs
         public static void Map(IEndpointRouteBuilder app)
         {
             app.MapGet("/v1/drills/ranked", ranked).RequireRateLimiting(RateLimits.READS);
+            app.MapGet("/v1/runs/{runId:long}/log", log).RequireRateLimiting(RateLimits.LOGS);
             app.MapPost("/v1/runs", submit).RequireRateLimiting(RateLimits.RUNS).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2 * MAX_LOG_BYTES));
         }
 
@@ -81,6 +82,48 @@ namespace Offbeat.Server.Runs
             }
 
             return Results.Ok(drills);
+        }
+
+        /// <summary>
+        /// A run that's on a leaderboard (its player's best there, finished, shown, the player not banned): its taps, to
+        /// race. Resubmitting it from another account is caught by the duplicate-log check; an altered copy isn't, but buys
+        /// nothing a script couldn't already make from the public drill (see the PR for #29).
+        /// </summary>
+        private static async Task<IResult> log(long runId, NpgsqlDataSource database, CancellationToken cancellation)
+        {
+            long drillId;
+            string order;
+            await using (var drill = database.CreateCommand("SELECT r.drill_id, d.spec::text FROM runs r JOIN drills d ON d.id = r.drill_id WHERE r.id = $1"))
+            {
+                drill.Parameters.Add(new NpgsqlParameter { Value = runId });
+                await using var reader = await drill.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+                if (!await reader.ReadAsync(cancellation).ConfigureAwait(false))
+                    return Results.Problem("That run isn't on a leaderboard.", statusCode: StatusCodes.Status404NotFound);
+                drillId = reader.GetInt64(0);
+                using var spec = JsonDocument.Parse(reader.GetString(1));
+                order = Boards.BoardEndpoints.OrderFor(spec.RootElement);
+            }
+
+            // The board's own rule for each player's best (the ORDER BY is fixed SQL from a whitelist, never input).
+            await using var command = database.CreateCommand($"""
+                WITH eligible AS (
+                    SELECT r.* FROM runs r JOIN users u ON u.id = r.user_id
+                    WHERE r.drill_id = $2 AND r.status = 'ok' AND r.completed AND NOT u.banned
+                ),
+                best AS (
+                    SELECT DISTINCT ON (user_id) id FROM eligible ORDER BY user_id, {order}
+                )
+                SELECT r.drill_id, u.username, r.od, r.completed, r.log FROM runs r JOIN users u ON u.id = r.user_id
+                WHERE r.id = $1 AND r.id IN (SELECT id FROM best)
+                """);
+            command.Parameters.Add(new NpgsqlParameter { Value = runId });
+            command.Parameters.Add(new NpgsqlParameter { Value = drillId });
+            await using var row = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+            if (!await row.ReadAsync(cancellation).ConfigureAwait(false))
+                return Results.Problem("That run isn't on a leaderboard.", statusCode: StatusCodes.Status404NotFound);
+
+            return Results.Ok(new RunLog(runId, row.GetInt64(0), row.GetString(1), row.GetDouble(2), row.GetBoolean(3),
+                Convert.ToBase64String(row.GetFieldValue<byte[]>(4))));
         }
 
         private static async Task<IResult> submit(RunSubmission submission, HttpContext context, NpgsqlDataSource database, IOptions<ServerOptions> options,
@@ -222,11 +265,15 @@ namespace Offbeat.Server.Runs
     /// <summary>The run was already submitted, as this one.</summary>
     public sealed record DuplicateRun(long RunId, string Detail);
 
+    /// <summary>A leaderboard run's tap log, for racing it as a ghost.</summary>
+    public sealed record RunLog(long RunId, long DrillId, string Player, double OverallDifficulty, bool Completed, string Log);
+
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
     [JsonSerializable(typeof(DuplicateRun))]
     [JsonSerializable(typeof(List<RankedDrill>))]
     [JsonSerializable(typeof(RunSubmission))]
     [JsonSerializable(typeof(RunResult))]
+    [JsonSerializable(typeof(RunLog))]
     [JsonSerializable(typeof(List<string>))]
     internal sealed partial class RunJsonContext : JsonSerializerContext
     {

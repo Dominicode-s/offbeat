@@ -49,6 +49,9 @@ namespace Offbeat.Game.Online
 
     public sealed record PublishedPlanInfo(string Code);
 
+    /// <summary>A leaderboard run's tap log (base64), to race as a ghost.</summary>
+    public sealed record RunLogInfo(long RunId, long DrillId, string Player, double OverallDifficulty, bool Completed, string Log);
+
     /// <summary>A published plan as the server gives it: read it with <see cref="ReadPlan"/>, which checks it.</summary>
     public sealed record SharedPlanInfo(string Code, System.Text.Json.JsonElement Plan, string Author, DateTimeOffset PublishedAt)
     {
@@ -183,6 +186,10 @@ namespace Offbeat.Game.Online
             }
         }
 
+        /// <summary>A leaderboard run's taps.</summary>
+        public Task<RunLogInfo> RunLogAsync(long runId, CancellationToken cancellation) =>
+            send(new HttpRequestMessage(HttpMethod.Get, $"v1/runs/{runId}/log"), OnlineJsonContext.Default.RunLogInfo, cancellation);
+
         /// <summary>Publishes a plan, returning its short code.</summary>
         public Task<PublishedPlanInfo> PublishPlanAsync(string session, Offbeat.Core.Training.TrainingPlan plan, CancellationToken cancellation)
         {
@@ -294,6 +301,7 @@ namespace Offbeat.Game.Online
     [JsonSerializable(typeof(SignInComplete))]
     [JsonSerializable(typeof(StartBody))]
     [JsonSerializable(typeof(PublishBody))]
+    [JsonSerializable(typeof(RunLogInfo))]
     [JsonSerializable(typeof(PublishedPlanInfo))]
     [JsonSerializable(typeof(SharedPlanInfo))]
     [JsonSerializable(typeof(CompleteBody))]

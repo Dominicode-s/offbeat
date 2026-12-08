@@ -145,10 +145,10 @@ namespace Offbeat.Server.Tests
             new RunSubmission(drillId, run.OverallDifficulty, run.Completed, "0.0.0", Convert.ToBase64String(DrillLog.Write(run)));
 
         /// <summary>A human-ish run: errors spread with SD <paramref name="sdMs"/>, at 100 ns resolution.</summary>
-        private static DrillRun played(DrillSpec spec, double sdMs)
+        private static DrillRun played(DrillSpec spec, double sdMs, ulong seed = 5)
         {
             var chart = spec.Generate();
-            var random = new DrillRandom(5);
+            var random = new DrillRandom(seed);
             long last = long.MinValue;
             var taps = chart.Notes.Select(n =>
             {

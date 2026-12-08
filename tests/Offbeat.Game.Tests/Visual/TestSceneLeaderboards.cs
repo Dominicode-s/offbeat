@@ -135,6 +135,35 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("practice now", () => screen.Ranked == null);
         }
 
+        [Test]
+        public void TestRacingALeaderboardRun()
+        {
+            LeaderboardsScreen board = null!;
+            setUp(() => board = new LeaderboardsScreen { Api = uri => new OnlineApi(uri, server) });
+            AddUntilStep("loaded", () => board.Board != null);
+            AddStep("race the second", () => board.ChildrenOfType<Graphics.OffbeatButton>().Where(b => b.Text == "Race").ElementAt(1).TriggerClick());
+            AddAssert("handed over with the run", () => submissions.PlayRequest?.Id == board.Drill!.Id && submissions.GhostRequest == (11, "second"));
+        }
+
+        [Test]
+        public void TestRankedDrillWithAGhost()
+        {
+            DrillsScreen screen = null!;
+            RankedDrillInfo drill = null!;
+
+            setUp(() => screen = new DrillsScreen());
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddStep("race a run from the leaderboard", () =>
+            {
+                drill = submissions.RankedAsync().GetAwaiter().GetResult().Single();
+                screen.PlayRanked(drill);
+                screen.RaceRun(drill, 11, "second");
+            });
+            AddUntilStep("its run is the ghost", () => screen.NextGhost is { Label: "second" } g && g.Final(0)!.Value.Accuracy == 1);
+            AddStep("change the tempo", () => screen.Editor.ChildrenOfType<Graphics.NumberStepper>().First().Current += 5);
+            AddAssert("no longer that drill, so no ghost", () => screen.NextGhost == null);
+        }
+
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);

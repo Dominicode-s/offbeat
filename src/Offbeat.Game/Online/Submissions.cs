@@ -87,13 +87,57 @@ namespace Offbeat.Game.Online
         /// <summary>A ranked drill the player chose to play (from the leaderboards), for the Drills screen to pick up.</summary>
         public RankedDrillInfo? PlayRequest { get; private set; }
 
-        public void RequestPlay(RankedDrillInfo drill) => PlayRequest = drill ?? throw new ArgumentNullException(nameof(drill));
+        /// <summary>A leaderboard run to race in the requested drill: its id and player.</summary>
+        public (long RunId, string Player)? GhostRequest { get; private set; }
+
+        public void RequestPlay(RankedDrillInfo drill, (long RunId, string Player)? ghost = null)
+        {
+            PlayRequest = drill ?? throw new ArgumentNullException(nameof(drill));
+            GhostRequest = ghost;
+        }
+
+        /// <summary>Fetches a leaderboard run of <paramref name="drill"/> and replays it, to race.</summary>
+        /// <exception cref="OnlineException">It couldn't be fetched.</exception>
+        /// <exception cref="FormatException">It isn't of that drill, or can't be read.</exception>
+        public async Task<DrillRun> FetchGhostAsync(RankedDrillInfo drill, long runId, CancellationToken cancellation)
+        {
+            ArgumentNullException.ThrowIfNull(drill);
+            if (account.Server is not Uri server)
+                throw new OnlineException("No server is set.");
+            if (drill.TryReadSpec() is not DrillSpec spec)
+                throw new FormatException("This version of Offbeat can't play that drill.");
+
+            using var client = api(server);
+            var log = await client.RunLogAsync(runId, cancellation).ConfigureAwait(false);
+            if (log.DrillId != drill.Id)
+                throw new FormatException("That run is of another drill.");
+
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(log.Log);
+            }
+            catch (FormatException)
+            {
+                throw new FormatException("That run's log can't be read.");
+            }
+
+            return DrillLog.Rescore(spec, log.OverallDifficulty, DrillLog.Read(bytes), log.Completed);
+        }
 
         /// <summary>Takes the play request, if there is one.</summary>
         public RankedDrillInfo? TakePlayRequest()
         {
             var request = PlayRequest;
             PlayRequest = null;
+            return request;
+        }
+
+        /// <summary>Takes the ghost requested with the play request, if there is one.</summary>
+        public (long RunId, string Player)? TakeGhostRequest()
+        {
+            var request = GhostRequest;
+            GhostRequest = null;
             return request;
         }
 
