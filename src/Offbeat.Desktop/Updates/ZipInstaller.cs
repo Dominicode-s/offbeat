@@ -227,23 +227,32 @@ namespace Offbeat.Desktop.Updates
                         File.Move(target, aside);
                     }
 
-                    File.Move(file, target);
+                    // Recorded before the move in: if that fails, the file moved aside still has to come back.
                     steps.Add((target, aside, file));
+                    File.Move(file, target);
                 }
 
                 File.WriteAllLines(Path.Combine(folder, MOVED_LIST), steps.Where(s => s.Aside != null).Select(s => Path.GetRelativePath(folder, s.Aside!)));
-                Directory.Delete(staging, recursive: true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // Put everything back as it was, so the installed version still runs (and the staged update can be tried again).
                 foreach (var (target, aside, staged) in Enumerable.Reverse(steps))
                 {
+                    // Separately: whatever happens to the new file, the old one goes back.
                     try
                     {
-                        File.Move(target, staged, overwrite: true);
+                        if (File.Exists(target) && (aside != null || !File.Exists(staged)))
+                            File.Move(target, staged, overwrite: true);
+                    }
+                    catch (Exception restore) when (restore is IOException or UnauthorizedAccessException)
+                    {
+                    }
+
+                    try
+                    {
                         if (aside != null)
-                            File.Move(aside, target);
+                            File.Move(aside, target, overwrite: true);
                     }
                     catch (Exception restore) when (restore is IOException or UnauthorizedAccessException)
                     {
@@ -253,9 +262,26 @@ namespace Offbeat.Desktop.Updates
                 throw new UpdateException($"Couldn't install the update into {folder}.", e);
             }
 
+            // Installed: the staging folder's only tidying now, and its failing mustn't undo anything.
+            try
+            {
+                Directory.Delete(staging, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                osu.Framework.Logging.Logger.Log($"Couldn't remove {staging}: {e.Message}");
+            }
+
             applied = true;
             var args = arguments.Where(a => !a.StartsWith(AFTER_UPDATE, StringComparison.Ordinal)).Append(AFTER_UPDATE + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            start(Path.Combine(folder, exeName), args.ToArray());
+            try
+            {
+                start(Path.Combine(folder, exeName), args.ToArray());
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+            {
+                throw new UpdateException("The update is installed, but the new version couldn't be started. Restart Offbeat to finish.", e);
+            }
         }
 
         /// <summary>A small text file (a checksum), refusing anything large.</summary>

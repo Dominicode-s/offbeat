@@ -95,6 +95,29 @@ namespace Offbeat.Desktop.Tests.Updates
         }
 
         [Test]
+        public async Task TestFailingToMoveTheNewFileInPutsTheOldOneBack()
+        {
+            var install = installer(package(("Offbeat.exe", "new exe")));
+            await install.DownloadAsync(release, new SyncProgress(_ => { }), CancellationToken.None);
+
+            // The staged exe is held open (say by antivirus): the old one is moved aside, then the new one can't follow.
+            using (new FileStream(Path.Combine(folder, ZipInstaller.STAGING, "Offbeat.exe"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.Throws<UpdateException>(install.ApplyAndRestart);
+
+            Assert.That(File.ReadAllText(Path.Combine(folder, "Offbeat.exe")), Is.EqualTo("old exe"), "never left without an exe");
+            Assert.That(File.Exists(Path.Combine(folder, "Offbeat.exe" + ZipInstaller.OLD_SUFFIX)), Is.False);
+        }
+
+        [Test]
+        public async Task TestANewVersionThatWontStartIsExplained()
+        {
+            var install = installer(package(("Offbeat.exe", "new exe")), start: (_, _) => throw new System.ComponentModel.Win32Exception(5));
+            await install.DownloadAsync(release, new SyncProgress(_ => { }), CancellationToken.None);
+            Assert.That(Assert.Throws<UpdateException>(install.ApplyAndRestart)!.Message, Does.Contain("Restart Offbeat"));
+            Assert.That(File.ReadAllText(Path.Combine(folder, "Offbeat.exe")), Is.EqualTo("new exe"));
+        }
+
+        [Test]
         public async Task TestARenamedExeIsUpdatedUnderItsName()
         {
             File.Move(Path.Combine(folder, "Offbeat.exe"), Path.Combine(folder, "Offbeat (1).exe"));
