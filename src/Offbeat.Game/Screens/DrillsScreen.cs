@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Offbeat.Core.Drills;
 using Offbeat.Game.Drills;
@@ -43,6 +44,15 @@ namespace Offbeat.Game.Screens
 
         [Resolved(CanBeNull = true)]
         private OffbeatShell? shell { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private RunStore? runs { get; set; }
+
+        private const int recent_count = 5;
+        private FillFlowContainer recent = null!;
+
+        /// <summary>The last run saved this visit.</summary>
+        public StoredRun? LastSaved { get; private set; }
 
         private FillFlowContainer setup = null!;
         private Container playing = null!, summary = null!;
@@ -105,6 +115,12 @@ namespace Offbeat.Game.Screens
                             keys = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                             new OffbeatButton("Start", start, primary: true),
                             message = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
+                            recent = new FillFlowContainer
+                            {
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Vertical,
+                                Spacing = new osuTK.Vector2(0, 0),
+                            },
                         },
                     },
                     playing = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Alpha = 0 },
@@ -115,6 +131,7 @@ namespace Offbeat.Game.Screens
             drill.Changed += _ => describe();
             describe();
             keys.Text = $"Tap with {currentKeys().Describe()} or the mouse buttons.";
+            showRecent();
         }
 
         /// <summary>Starts drill <paramref name="index"/> of the list (for tests).</summary>
@@ -170,6 +187,61 @@ namespace Offbeat.Game.Screens
                     shell?.InputLocked = false;
             }, unlock_delay_ms);
 
+            // The best before this run, then this run saved: so it's compared with what it had to beat.
+            StoredRun? best = null;
+            string saved;
+
+            if (runs?.IsAvailable != true)
+            {
+                saved = "Not saved: progress isn't being saved this session.";
+            }
+            else
+            {
+                try
+                {
+                    best = runs.PersonalBest(run.Spec, run.OverallDifficulty);
+                    LastSaved = runs.Save(run, currentProfile());
+                    saved = runs.IsTemporary ? "Kept for this session only." : "Saved.";
+                }
+                catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+                {
+                    Logger.Error(e, "Couldn't save the drill run.");
+                    saved = "Couldn't save this run.";
+                }
+            }
+
+            showResults(run, Player!.Settings.Keys, best?.Summary, saved, fromHistory: false);
+        }
+
+        /// <summary>Shows a stored run again, re-scored from its log (for tests and the recent list).</summary>
+        public void ShowStored(StoredRun stored)
+        {
+            ArgumentNullException.ThrowIfNull(stored);
+
+            DrillRun? run;
+            StoredRun? best;
+
+            try
+            {
+                run = runs?.Load(stored.Id);
+                best = runs?.PersonalBest(stored.Spec, stored.OverallDifficulty, before: stored.Id);
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or FormatException)
+            {
+                Logger.Error(e, "Couldn't load a stored drill run.");
+                message.Text = "Couldn't open that run.";
+                return;
+            }
+
+            if (run == null)
+                return;
+
+            showResults(run, currentKeys(), best?.Summary, $"Played {stored.CreatedAt.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}.", fromHistory: true);
+            setup.FadeOut(TRANSITION_MS);
+        }
+
+        private void showResults(DrillRun run, DrillKeys keys, DrillSummary? best, string footnote, bool fromHistory)
+        {
             summary.Child = new FillFlowContainer
             {
                 RelativeSizeAxes = Axes.X,
@@ -178,7 +250,8 @@ namespace Offbeat.Game.Screens
                 Spacing = new osuTK.Vector2(0, 32),
                 Children = new Drawable[]
                 {
-                    Results = new DrillResults(run, Player!.Settings.Keys),
+                    Results = new DrillResults(run, keys, best),
+                    new SpriteText { Text = footnote, Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
                     new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
@@ -186,12 +259,14 @@ namespace Offbeat.Game.Screens
                         Spacing = new osuTK.Vector2(16, 0),
                         Children = new Drawable[]
                         {
-                            new OffbeatButton("Again", () =>
+                            new OffbeatButton(fromHistory ? "Play this drill" : "Again", () =>
                             {
-                                describe(); // a new seed
+                                selectDrillOf(run.Spec);
+                                spec = run.Spec with { Seed = (ulong)Random.Shared.NextInt64() };
+                                description.Text = spec.Describe();
                                 tryStart();
                             }, primary: true),
-                            new OffbeatButton("Choose another", showSetup),
+                            new OffbeatButton(fromHistory ? "Back" : "Choose another", showSetup),
                         },
                     },
                 },
@@ -202,11 +277,65 @@ namespace Offbeat.Game.Screens
             Scroll.ScrollToStart(false);
         }
 
+        /// <summary>Points the drill picker at <paramref name="played"/>'s type, so setup shows what will play.</summary>
+        private void selectDrillOf(DrillSpec played)
+        {
+            for (int i = 0; i < drills.Length; i++)
+            {
+                if (drills[i].Make(0).GetType() == played.GetType())
+                    drill.Current = i;
+            }
+        }
+
         private void showSetup()
         {
             summary.FadeOut(TRANSITION_MS);
             setup.FadeIn(TRANSITION_MS);
             Scroll.ScrollToStart(false);
+            showRecent();
+        }
+
+        /// <summary>The last few runs on the setup panel, each opening its results.</summary>
+        private void showRecent()
+        {
+            IReadOnlyList<StoredRun> list;
+
+            try
+            {
+                list = runs?.Recent(recent_count) ?? Array.Empty<StoredRun>();
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+            {
+                Logger.Error(e, "Couldn't read recent drill runs.");
+                list = Array.Empty<StoredRun>();
+            }
+
+            recent.Clear();
+            recent.Alpha = list.Count > 0 ? 1 : 0;
+            if (list.Count == 0)
+                return;
+
+            recent.Add(new SpriteText { Text = "Recent", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED });
+            foreach (var run in list)
+            {
+                string when = run.CreatedAt.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
+                string result = run.Summary.Completed ? DrillResults.HeadlineFor(run.Spec, run.Summary) : "stopped";
+                var stored = run;
+                recent.Add(new OffbeatButton($"{when} · {run.Spec.Describe()} · {result}", () => ShowStored(stored)) { X = -16 });
+            }
+        }
+
+        private HardwareProfile? currentProfile()
+        {
+            try
+            {
+                return store?.IsAvailable == true ? store.Current() : null;
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or ArgumentException)
+            {
+                Logger.Error(e, "Couldn't read the current profile.");
+                return null;
+            }
         }
 
         private DrillKeys currentKeys()

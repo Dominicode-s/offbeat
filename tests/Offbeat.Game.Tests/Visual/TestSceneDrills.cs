@@ -6,6 +6,8 @@ using Offbeat.Game.Audio;
 using Offbeat.Game.Drills;
 using Offbeat.Game.Input;
 using Offbeat.Game.Screens;
+using Offbeat.Game.Store;
+using Offbeat.Game.Tests.Store;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Screens;
@@ -87,6 +89,46 @@ namespace Offbeat.Game.Tests.Visual
             }
 
             AddAssert("still on setup", () => screen.Player == null && text(screen).Contains("| Start |"));
+        }
+
+        [Test]
+        public void TestRecentRunsReopen()
+        {
+            DrillsScreen screen = null!;
+            TempDatabase temp = null!;
+            RunStore runs = null!;
+
+            AddStep("store two runs", () =>
+            {
+                temp = new TempDatabase();
+                runs = new RunStore(temp.Database);
+                var spec = new StreamDrill { Seed = 1, Bpm = 120, Notes = 32 };
+                runs.Save(RunStoreTest.Played(spec, errorMs: 5), null); // the better one first
+                runs.Save(RunStoreTest.Played(spec, errorMs: 30), null);
+            });
+            AddStep("show drills", () =>
+            {
+                Child = new TestDependencies(
+                    (typeof(TimedInputPump), new TimedInputPump(NullTimedInputSource.INSTANCE)),
+                    (typeof(MetronomeHost), new MetronomeHost()),
+                    (typeof(RunStore), runs))
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = new ScreenStack(screen = new DrillsScreen()) { RelativeSizeAxes = Axes.Both },
+                };
+            });
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddAssert("listed", () => text(screen).Contains("Recent") && text(screen).Contains("Stream · 120 BPM · 32 notes · alternate · "));
+            AddStep("open the older", () => screen.ShowStored(runs.Recent(2)[1]));
+            AddAssert("results", () => screen.Results != null);
+            AddAssert("a best in its day", () => screen.Results!.IsPersonalBest);
+            AddStep("open the newer", () => screen.ShowStored(runs.Recent(2)[0]));
+            AddAssert("not a best: the older one was better", () => !screen.Results!.IsPersonalBest);
+            AddStep("clean up", () =>
+            {
+                Child = new osu.Framework.Graphics.Containers.Container();
+                temp.Dispose();
+            });
         }
 
         private static string text(Drawable root) =>

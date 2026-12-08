@@ -201,6 +201,15 @@ namespace Offbeat.Core.Tests.Drills
         }
 
         [Test]
+        public void TestTapsBeyondTheCapAreIgnored()
+        {
+            var judge = new DrillJudge(stream(4), od5);
+            for (int i = 0; i < DrillJudge.MAX_TAPS + 10; i++)
+                judge.Tap(new DrillTap(i * ms, TapKey.Primary));
+            Assert.That(judge.Taps, Has.Count.EqualTo(DrillJudge.MAX_TAPS));
+        }
+
+        [Test]
         public void TestSnapshotCountsOverdueNotesWithoutJudgingThem()
         {
             var judge = new DrillJudge(stream(4, bpm: 120), od5); // 0, 125, 250, 375

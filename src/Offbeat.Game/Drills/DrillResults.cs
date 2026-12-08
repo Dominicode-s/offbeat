@@ -29,7 +29,7 @@ namespace Offbeat.Game.Drills
             Run = run;
             Summary = DrillSummary.Of(run);
             IsPersonalBest = personalBest == null ? Summary.Completed : Summary.IsBetterThan(personalBest, run.Spec);
-            Headline = headline(run.Spec, Summary);
+            Headline = HeadlineFor(run.Spec, Summary);
             Notes = notes(run, keys).ToList();
 
             RelativeSizeAxes = Axes.X;
@@ -114,7 +114,8 @@ namespace Offbeat.Game.Drills
         /// <summary>The hit error over time graph, if shown.</summary>
         public ErrorOverTimeGraph? Graph { get; private set; }
 
-        private static string headline(DrillSpec spec, DrillSummary s) => spec switch
+        /// <summary>The big number for a run: accuracy, tap rate or top tempo.</summary>
+        public static string HeadlineFor(DrillSpec spec, DrillSummary s) => spec switch
         {
             SpeedTestDrill => $"{s.TapsPerSecond.ToString("0.00", invariant)} taps/s",
             BpmLadderDrill => s.TopBpm > 0 ? $"{s.TopBpm.ToString("0.#", invariant)} BPM" : "No set cleared",
@@ -138,11 +139,11 @@ namespace Offbeat.Game.Drills
                 {
                     RankedOn.UnstableRate => $"New personal best: a tighter UR than before ({(spec is BpmLadderDrill ? best.TopSetUnstableRate : best.UnstableRate).ToString("0", invariant)}).",
                     RankedOn.KeyedAccuracy => $"New personal best: {percent(s.KeyedAccuracy)} counting wrong keys as misses (was {percent(best.KeyedAccuracy)}).",
-                    _ => $"New personal best (was {headline(spec, best)}).",
+                    _ => $"New personal best (was {HeadlineFor(spec, best)}).",
                 };
             }
 
-            return $"Personal best: {headline(spec, best)}" + spec switch
+            return $"Personal best: {HeadlineFor(spec, best)}" + spec switch
             {
                 SpeedTestDrill or BpmLadderDrill => ".",
                 _ => $", UR {best.UnstableRate.ToString("0", invariant)}.",
