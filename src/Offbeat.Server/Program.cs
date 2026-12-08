@@ -38,6 +38,7 @@ namespace Offbeat.Server
             {
                 o.SerializerOptions.TypeInfoResolverChain.Insert(0, ServerJsonContext.Default);
                 o.SerializerOptions.TypeInfoResolverChain.Insert(1, Auth.AuthJsonContext.Default);
+                o.SerializerOptions.TypeInfoResolverChain.Insert(2, Runs.RunJsonContext.Default);
             });
             builder.Services.AddHttpClient<Auth.IOsuApi, Auth.OsuApi>(c => c.Timeout = TimeSpan.FromSeconds(15));
             RateLimits.Add(builder.Services);
@@ -71,6 +72,7 @@ namespace Offbeat.Server
             app.UseForwardedHeaders();
             app.UseRateLimiter();
             Auth.AuthEndpoints.Map(app);
+            Runs.RunEndpoints.Map(app);
 
             app.MapGet("/healthz", async (NpgsqlDataSource database) =>
             {

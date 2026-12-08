@@ -38,6 +38,14 @@ namespace Offbeat.Game.Screens
         private RunStore? runs { get; set; }
 
         [Resolved(CanBeNull = true)]
+        private Online.Submissions? submissions { get; set; }
+
+        private SpriteText footnote = null!;
+
+        /// <summary>The line under the results (saved, sent…), for tests.</summary>
+        public string Footnote => footnote?.Text.ToString() ?? string.Empty;
+
+        [Resolved(CanBeNull = true)]
         private AudioOutputMonitor? outputMonitor { get; set; }
 
         /// <summary>The offset drills will be judged at (0 for none).</summary>
@@ -260,6 +268,17 @@ namespace Offbeat.Game.Screens
             }
 
             showResults(run, Player!.Settings.Keys, best?.Summary, saved, fromHistory: false);
+
+            // A ranked drill's run goes to the leaderboard too.
+            if (LastSaved is StoredRun stored && submissions != null)
+            {
+                var note = footnote;
+                submissions.Submit(stored, message =>
+                {
+                    if (note.Parent != null)
+                        note.Text = $"{saved} {message}";
+                });
+            }
         }
 
         /// <summary>Shows a stored run again, re-scored from its log (for tests and the recent list).</summary>
@@ -300,7 +319,7 @@ namespace Offbeat.Game.Screens
                 Children = new Drawable[]
                 {
                     Results = new DrillResults(run, keys, best),
-                    new SpriteText { Text = footnote, Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                    this.footnote = new SpriteText { Text = footnote, Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
                     new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,

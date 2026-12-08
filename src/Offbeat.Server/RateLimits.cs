@@ -12,12 +12,24 @@ namespace Offbeat.Server
     {
         public const string AUTH_START = "auth-start";
         public const string AUTH_POLL = "auth-poll";
+        public const string RUNS = "runs";
+
+        /// <summary>Submissions an hour from one address: several players sharing a connection, playing flat out.</summary>
+        public const int RUNS_PER_ADDRESS_PER_HOUR = 600;
+
+        /// <summary>Submissions an hour from one player: well past a 10 s speed test played back to back.</summary>
+        public const int RUNS_PER_PLAYER_PER_HOUR = 300;
 
         public static void Add(IServiceCollection services) => services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             o.AddPolicy(AUTH_START, context => perAddress(context, 10));
             o.AddPolicy(AUTH_POLL, context => perAddress(context, 120));
+
+            // Submissions: per address here (a made-up header can't make a new bucket); per player is checked in the endpoint.
+            o.AddPolicy(RUNS, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = RUNS_PER_ADDRESS_PER_HOUR, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));
         });
 
         /// <summary><paramref name="perMinute"/> requests a minute from each address (the real one, behind a trusted proxy).</summary>

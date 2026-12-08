@@ -27,6 +27,9 @@ namespace Offbeat.Server.Tests
         /// <summary>Configures sign-in (with a made-up osu! application).</summary>
         public bool SignIn { get; init; }
 
+        /// <summary>The oldest client allowed to submit, if not any.</summary>
+        public string? MinimumClientVersion { get; init; }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseSetting("Offbeat:Database", connectionString);
@@ -38,6 +41,9 @@ namespace Offbeat.Server.Tests
                 builder.UseSetting("Offbeat:OsuClientId", "1234");
                 builder.UseSetting("Offbeat:OsuClientSecret", "secret");
             }
+
+            if (MinimumClientVersion != null)
+                builder.UseSetting("Offbeat:MinimumClientVersion", MinimumClientVersion);
 
             if (Osu != null)
                 builder.ConfigureServices(services => services.AddSingleton(Osu));

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -15,6 +16,26 @@ namespace Offbeat.Game.Online
     public sealed record SignInStart(string LoginId, string AuthorizeUrl, int ExpiresInSeconds);
 
     public sealed record SignInComplete(string SessionToken, Player Player);
+
+    /// <summary>A drill with a leaderboard, as the server lists it.</summary>
+    public sealed record RankedDrillInfo(long Id, string Title, System.Text.Json.JsonElement Spec, double OverallDifficulty)
+    {
+        /// <summary>The drill, or null if this client can't read it (from a newer server).</summary>
+        public Offbeat.Core.Drills.DrillSpec? TryReadSpec()
+        {
+            try
+            {
+                return Offbeat.Core.Drills.DrillJson.Deserialize(Spec.GetRawText());
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>What the server made of a submitted run: "ok", or "flagged" (kept for a person to review).</summary>
+    public sealed record SubmittedRun(long RunId, string Status, IReadOnlyList<string> Flags, double Accuracy, double UnstableRate, double TapsPerSecond, double TopBpm);
 
     /// <summary>The server couldn't be used: unreachable, refused, or answered something unexpected.</summary>
     public sealed class OnlineException : Exception
@@ -35,6 +56,9 @@ namespace Offbeat.Game.Online
 
         /// <summary>The server said the session isn't (or is no longer) valid.</summary>
         public bool Unauthorised { get; init; }
+
+        /// <summary>Trying again won't help (e.g. the client is too old).</summary>
+        public bool Permanent { get; init; }
     }
 
     /// <summary>Offbeat's server's API (see docs/server.md).</summary>
@@ -76,6 +100,30 @@ namespace Offbeat.Game.Online
             send(new HttpRequestMessage(HttpMethod.Post, "v1/auth/complete") { Content = JsonContent.Create(new CompleteBody(loginId, code), OnlineJsonContext.Default.CompleteBody) },
                 OnlineJsonContext.Default.SignInComplete, cancellation);
 
+        public Task<List<RankedDrillInfo>> RankedDrillsAsync(CancellationToken cancellation) =>
+            send(new HttpRequestMessage(HttpMethod.Get, "v1/drills/ranked"), OnlineJsonContext.Default.ListRankedDrillInfo, cancellation);
+
+        /// <summary>Submits a run's raw record. The server re-scores it; nothing computed here is sent.</summary>
+        /// <returns>The server's result, or null if it already had this run.</returns>
+        public async Task<SubmittedRun?> SubmitRunAsync(string session, long drillId, double od, bool completed, byte[] log, string clientVersion,
+                                                       CancellationToken cancellation)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "v1/runs")
+            {
+                Content = JsonContent.Create(new SubmitBody(drillId, od, completed, clientVersion, Convert.ToBase64String(log)), OnlineJsonContext.Default.SubmitBody),
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session);
+
+            try
+            {
+                return await send(request, OnlineJsonContext.Default.SubmittedRun, cancellation, conflictIsNull: true).ConfigureAwait(false);
+            }
+            catch (OnlineException e) when (e.Message == already)
+            {
+                return null;
+            }
+        }
+
         public Task<Player> MeAsync(string session, CancellationToken cancellation)
         {
             var request = new HttpRequestMessage(HttpMethod.Get, "v1/me");
@@ -92,7 +140,10 @@ namespace Offbeat.Game.Online
 
         public void Dispose() => http.Dispose();
 
-        private async Task<T> send<T>(HttpRequestMessage request, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken cancellation)
+        private const string already = "already submitted";
+
+        private async Task<T> send<T>(HttpRequestMessage request, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken cancellation,
+                                      bool conflictIsNull = false)
         {
             try
             {
@@ -105,6 +156,12 @@ namespace Offbeat.Game.Online
                         throw new OnlineException("The server can't do that right now (sign-in may not be set up on it).");
                     if (response.StatusCode == HttpStatusCode.TooManyRequests)
                         throw new OnlineException("Too many tries. Wait a minute and try again.");
+                    if (conflictIsNull && response.StatusCode == HttpStatusCode.Conflict)
+                        throw new OnlineException(already);
+                    if (response.StatusCode == HttpStatusCode.UpgradeRequired)
+                        throw new OnlineException("This version of Offbeat is too old to submit runs. Update it.") { Permanent = true };
+                    if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge)
+                        throw new OnlineException("The server doesn't take that (any more).") { Permanent = true };
                     if (response.StatusCode == HttpStatusCode.BadRequest)
                         throw new OnlineException("The server didn't accept that. Try again.");
                     if (!response.IsSuccessStatusCode)
@@ -133,12 +190,17 @@ namespace Offbeat.Game.Online
 
     internal sealed record CompleteBody(string LoginId, string Code);
 
+    internal sealed record SubmitBody(long DrillId, double OverallDifficulty, bool Completed, string ClientVersion, string Log);
+
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
     [JsonSerializable(typeof(Player))]
     [JsonSerializable(typeof(SignInStart))]
     [JsonSerializable(typeof(SignInComplete))]
     [JsonSerializable(typeof(StartBody))]
     [JsonSerializable(typeof(CompleteBody))]
+    [JsonSerializable(typeof(SubmitBody))]
+    [JsonSerializable(typeof(SubmittedRun))]
+    [JsonSerializable(typeof(List<RankedDrillInfo>))]
     internal sealed partial class OnlineJsonContext : JsonSerializerContext
     {
     }

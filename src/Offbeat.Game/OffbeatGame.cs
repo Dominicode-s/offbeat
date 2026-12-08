@@ -31,6 +31,7 @@ namespace Offbeat.Game
         public Online.ICredentialStore Credentials { get; init; } = new Online.MemoryCredentialStore();
 
         private Online.Account account = null!;
+        private readonly Online.Submissions submissions = new Online.Submissions();
 
         public OffbeatGame()
             : this(NullTimedInputSource.INSTANCE)
@@ -49,6 +50,7 @@ namespace Offbeat.Game
             dependencies.Cache(metronome);
             dependencies.Cache(outputMonitor);
             dependencies.Cache(account = new Online.Account(Credentials));
+            dependencies.Cache(submissions);
             return dependencies;
         }
 
@@ -73,7 +75,7 @@ namespace Offbeat.Game
 
             // The input pump and metronome host first: children update in order, so this frame's input events are
             // delivered before any screen's Update runs.
-            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, shell = new OffbeatShell() };
+            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, shell = new OffbeatShell() };
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());
             shell.AddDestination("Drills", () => new DrillsScreen());

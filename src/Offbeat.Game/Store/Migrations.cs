@@ -92,6 +92,13 @@ namespace Offbeat.Game.Store
 
             ALTER TABLE drill_runs ADD COLUMN offset_ns INTEGER NOT NULL DEFAULT 0;
             """,
+
+            // 5: leaderboard submissions: which ranked drill a run was, and how sending it went.
+            """
+            ALTER TABLE drill_runs ADD COLUMN ranked_drill_id INTEGER;
+            ALTER TABLE drill_runs ADD COLUMN ranked_server TEXT;
+            ALTER TABLE drill_runs ADD COLUMN submission TEXT;
+            """,
         };
     }
 }
