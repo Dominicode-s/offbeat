@@ -48,6 +48,9 @@ namespace Offbeat.Game.Screens
         private Account? account { get; set; }
 
         [Resolved(CanBeNull = true)]
+        private Presence.RichPresence? presence { get; set; }
+
+        [Resolved(CanBeNull = true)]
         private Clipboard? clipboard { get; set; }
 
         /// <summary>How the server's reached (tests swap it).</summary>
@@ -477,6 +480,7 @@ namespace Offbeat.Game.Screens
             runner.Finished += (met, targets, complete) => sessionOver(active, index, met, targets, complete, runner.StoppedByPlayer);
             Runner = runner;
             running.Child = runner;
+            presence?.Training(active.Plan.Name, $"Session {(index + 1).ToString(CultureInfo.InvariantCulture)} of {active.Plan.Sessions.Count.ToString(CultureInfo.InvariantCulture)}");
             browse.FadeOut(TRANSITION_MS);
             running.FadeIn(TRANSITION_MS);
             Scroll.ScrollToStart(false);
@@ -547,6 +551,7 @@ namespace Offbeat.Game.Screens
         {
             running.FadeOut(TRANSITION_MS).OnComplete(r => r.Clear());
             Runner = null;
+            presence?.Stopped();
             browse.FadeIn(TRANSITION_MS);
 
             if (complete)
