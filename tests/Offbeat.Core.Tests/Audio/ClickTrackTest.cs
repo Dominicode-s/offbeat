@@ -130,5 +130,45 @@ namespace Offbeat.Core.Tests.Audio
             var expected = ClickSound.Create(rate, 1500, 0.5f);
             Assert.That(buffer[0], Is.EqualTo(expected[10]));
         }
+
+        [TestCase(512)]
+        [TestCase(1)]
+        public void TestHitSoundsStartOnTheirFrameWithoutBeats(int chunk)
+        {
+            var track = new ClickTrack(rate, channels: 1);
+            track.PlayHit(1000);
+            track.PlayHit(30_000);
+
+            var audio = render(track, 40_000, chunk);
+            var expected = ClickSound.Create(rate, 900, 0.45f, 0.04, 0.008);
+
+            Assert.That(onsets(audio), Is.EqualTo(new long[] { 1000, 30_000 }));
+            Assert.That(audio.AsSpan(1000, expected.Length).ToArray(), Is.EqualTo(expected), "whole, across chunks");
+        }
+
+        [Test]
+        public void TestBeatGainLeavesHitsAlone()
+        {
+            var track = new ClickTrack(rate, channels: 1) { FirstBeatFrame = 0, FramesPerBeat = 10_000, AccentEvery = 0, BeatGain = 0 };
+            track.PlayHit(5000);
+
+            var audio = render(track, 20_000, 512);
+
+            Assert.That(onsets(audio), Is.EqualTo(new long[] { 5000 }), "beats silent, hit plays");
+
+            track = new ClickTrack(rate, channels: 1) { FirstBeatFrame = 0, FramesPerBeat = 10_000, AccentEvery = 0, BeatGain = 0.5f };
+            Assert.That(render(track, 100, 100)[0], Is.EqualTo(0.25f).Within(1e-6), "half volume");
+        }
+
+        [Test]
+        public void TestOverlappingHitsAddUpAndOldestDropWhenFull()
+        {
+            var track = new ClickTrack(rate, channels: 1);
+            for (int i = 0; i < ClickTrack.MAX_HITS + 4; i++)
+                track.PlayHit(100);
+
+            var audio = render(track, 200, 200);
+            Assert.That(audio[100], Is.EqualTo(0.45f * ClickTrack.MAX_HITS).Within(1e-4));
+        }
     }
 }

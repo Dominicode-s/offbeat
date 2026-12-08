@@ -175,12 +175,36 @@ namespace Offbeat.Game.Audio
 
             lock (track)
             {
+                // Every start clicks: a caller that muted the beats (a drill) mustn't leave the next one silent.
+                track.BeatGain = 1;
                 track.FramesPerBeat = SampleRate * 60.0 / bpm;
                 track.AccentEvery = accentEvery;
                 // framesRendered only changes under this lock, so beat 0 can't land in a chunk being rendered right now.
                 track.FirstBeatFrame = framesRendered + (long)(leadIn.TotalSeconds * SampleRate);
                 return track.FirstBeatFrame;
             }
+        }
+
+        /// <summary>Loudness of the beat clicks, 0 to 1, leaving hit sounds as they are. Back to 1 on every <see cref="Start"/>.</summary>
+        public float BeatVolume
+        {
+            get
+            {
+                lock (track)
+                    return track.BeatGain;
+            }
+            set
+            {
+                lock (track)
+                    track.BeatGain = Math.Clamp(value, 0, 1);
+            }
+        }
+
+        /// <summary>Plays the hit sound as soon as possible: from the next audio rendered.</summary>
+        public void PlayHit()
+        {
+            lock (track)
+                track.PlayHit(framesRendered);
         }
 
         public void Stop()

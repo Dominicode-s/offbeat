@@ -68,6 +68,7 @@ namespace Offbeat.Game
             Children = new Drawable[] { timedInput, metronome, outputMonitor, shell = new OffbeatShell() };
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());
+            shell.AddDestination("Drills", () => new DrillsScreen());
             shell.AddDestination("Timing", () => new TimingScreen());
         }
 
