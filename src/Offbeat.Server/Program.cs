@@ -23,8 +23,14 @@ namespace Offbeat.Server
                 // Same configuration as the server, without serving anything.
                 await using var admin = Build(Array.Empty<string>());
                 var database = admin.Services.GetRequiredService<NpgsqlDataSource>();
-                await admin.Services.GetRequiredService<Migrator>().MigrateAsync().ConfigureAwait(false);
-                return await Admin.AdminCli.RunAsync(args[1..], database, Console.Out, "admin:" + Environment.UserName).ConfigureAwait(false);
+
+                // Only if the server would have: someone applying schema changes by hand has turned it off.
+                if (admin.Services.GetRequiredService<IOptions<ServerOptions>>().Value.MigrateOnStart)
+                    await admin.Services.GetRequiredService<Migrator>().MigrateAsync().ConfigureAwait(false);
+
+                // In the container everyone is "app": OFFBEAT_ADMIN names the moderator for the audit log.
+                string actor = "admin:" + (Environment.GetEnvironmentVariable("OFFBEAT_ADMIN") is { Length: > 0 } name ? name : Environment.UserName);
+                return await Admin.AdminCli.RunAsync(args[1..], database, Console.Out, actor).ConfigureAwait(false);
             }
 
             var app = Build(args);

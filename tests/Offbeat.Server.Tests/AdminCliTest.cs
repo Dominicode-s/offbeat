@@ -139,6 +139,18 @@ namespace Offbeat.Server.Tests
             Assert.That((await admin("approve", "999999")).Code, Is.EqualTo(1));
             Assert.That((await admin("ban", "999999")).Code, Is.EqualTo(1));
             Assert.That((await admin("run", "999999")).Code, Is.EqualTo(1));
+            Assert.That((await admin("run", "99999999999999999999999")).Code, Is.EqualTo(2), "too big a number");
+            Assert.That((await admin("rank", "no-such-file.json", "8", "Missing")).Code, Is.EqualTo(1));
+
+            long challenge = await scalar("SELECT drill_id FROM challenges WHERE starts_at <= now() AND now() < ends_at UNION ALL SELECT -1 LIMIT 1");
+            if (challenge < 0)
+            {
+                using var client = server.CreateClient();
+                await client.GetAsync("/v1/challenges/current");
+                challenge = await scalar("SELECT drill_id FROM challenges LIMIT 1");
+            }
+
+            Assert.That((await admin("unrank", challenge.ToString(System.Globalization.CultureInfo.InvariantCulture))).Code, Is.EqualTo(1), "this week's challenge");
 
             string file = Path.Combine(Path.GetTempPath(), $"offbeat-spec-{Guid.NewGuid():N}.json");
             await File.WriteAllTextAsync(file, """{"kind":"stream"}""");

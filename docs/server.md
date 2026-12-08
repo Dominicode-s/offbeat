@@ -91,7 +91,9 @@ docker compose -f deploy/compose.yaml exec server dotnet Offbeat.Server.dll admi
 | `unrank <drill id> [note]` | Stop a drill taking runs; its board stays readable. |
 | `audit [limit]` | Everything above, and every automatic flag, newest first. |
 
-Every change is written to the audit log with who ran it.
+Every change is written to the audit log with who ran it: inside the container that's always "app", so name yourself with
+`docker compose … exec -e OFFBEAT_ADMIN=yourname server dotnet Offbeat.Server.dll admin …`. This week's challenge can't
+be unranked (it retires itself when its week ends).
 
 ## Developing
 

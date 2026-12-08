@@ -82,10 +82,20 @@ namespace Offbeat.Server.Admin
                         return 2;
                 }
             }
-            catch (FormatException e)
+            catch (Exception e) when (e is FormatException or OverflowException)
             {
                 await output.WriteLineAsync("Couldn't read that: " + e.Message).ConfigureAwait(false);
                 return 2;
+            }
+            catch (IOException e)
+            {
+                await output.WriteLineAsync("Couldn't read the file: " + e.Message).ConfigureAwait(false);
+                return 1;
+            }
+            catch (NpgsqlException e)
+            {
+                await output.WriteLineAsync("The database couldn't do that: " + e.Message).ConfigureAwait(false);
+                return 1;
             }
         }
 
@@ -236,6 +246,17 @@ namespace Offbeat.Server.Admin
 
         private static async Task<int> unrank(NpgsqlDataSource database, TextWriter output, string actor, long drillId, string note, CancellationToken cancellation)
         {
+            // This week's challenge is what every client shows: it retires itself when its week ends.
+            await using (var challenge = database.CreateCommand("SELECT 1 FROM challenges WHERE drill_id = $1 AND starts_at <= now() AND now() < ends_at"))
+            {
+                challenge.Parameters.Add(new NpgsqlParameter { Value = drillId });
+                if (await challenge.ExecuteScalarAsync(cancellation).ConfigureAwait(false) != null)
+                {
+                    await output.WriteLineAsync($"Drill {drillId} is this week's challenge; it stops taking runs when the week ends.").ConfigureAwait(false);
+                    return 1;
+                }
+            }
+
             await using var command = database.CreateCommand("UPDATE drills SET ranked = false WHERE id = $1 RETURNING title");
             command.Parameters.Add(new NpgsqlParameter { Value = drillId });
             if (await command.ExecuteScalarAsync(cancellation).ConfigureAwait(false) is not string title)
