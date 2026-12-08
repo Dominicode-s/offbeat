@@ -137,6 +137,48 @@ namespace Offbeat.Game.Store
             return query("ORDER BY created_at DESC, id DESC LIMIT $count", c => c.Parameters.AddWithValue("$count", count));
         }
 
+        /// <summary>Every run, oldest first.</summary>
+        public IReadOnlyList<StoredRun> All() => !IsAvailable ? Array.Empty<StoredRun>() : query("ORDER BY created_at, id", _ => { });
+
+        /// <summary>Finished runs of the same drill (see <see cref="DrillKey"/>), at any OD, oldest first.</summary>
+        public IReadOnlyList<StoredRun> History(DrillSpec spec)
+        {
+            ArgumentNullException.ThrowIfNull(spec);
+            if (!IsAvailable)
+                return Array.Empty<StoredRun>();
+
+            return query("WHERE drill_key = $key AND completed = 1 ORDER BY created_at, id", c => c.Parameters.AddWithValue("$key", DrillKey(spec)));
+        }
+
+        /// <summary>The drills played, most recently played first, with how many finished runs each has.</summary>
+        public IReadOnlyList<(DrillSpec Spec, int Runs)> Drills()
+        {
+            if (!IsAvailable)
+                return Array.Empty<(DrillSpec, int)>();
+
+            return database.Use(c =>
+            {
+                using var command = c.CreateCommand();
+                command.CommandText = "SELECT drill_key, COUNT(*) FROM drill_runs WHERE completed = 1 "
+                                      + "GROUP BY drill_key ORDER BY MAX(created_at) DESC, MAX(id) DESC";
+                using var r = command.ExecuteReader();
+
+                var drills = new List<(DrillSpec, int)>();
+                while (r.Read())
+                {
+                    try
+                    {
+                        drills.Add((DrillJson.Deserialize(r.GetString(0)), r.GetInt32(1)));
+                    }
+                    catch (FormatException)
+                    {
+                    }
+                }
+
+                return drills;
+            });
+        }
+
         /// <summary>Loads a run in full, re-scored from its log (so its judgements are exactly the judge's).</summary>
         /// <returns>Null if there's no such run.</returns>
         /// <exception cref="FormatException">Its spec or log can't be read.</exception>

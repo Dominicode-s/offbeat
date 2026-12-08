@@ -136,6 +136,20 @@ namespace Offbeat.Game.Tests.Store
         }
 
         [Test]
+        public void TestHistoryAndDrillsPlayed()
+        {
+            var a = runs.Save(Played(stream(1), errorMs: 30), null);
+            runs.Save(Played(stream(2), errorMs: 10, completed: false), null);
+            var c = runs.Save(Played(stream(3), od: 5), null);
+            runs.Save(Played(new SingleTapDrill { Bpm = 120, Notes = 32 }), null);
+
+            Assert.That(runs.History(stream(9)).Select(r => r.Id), Is.EqualTo(new[] { a.Id, c.Id }), "finished runs, any seed and OD, oldest first");
+            Assert.That(runs.Drills().Select(d => (d.Spec.GetType(), d.Runs)), Is.EqualTo(new[] { (typeof(SingleTapDrill), 1), (typeof(StreamDrill), 2) }));
+            Assert.That(runs.Drills()[1].Spec, Is.EqualTo(stream(0)), "without a seed");
+            Assert.That(runs.All(), Has.Count.EqualTo(4));
+        }
+
+        [Test]
         public void TestDrillKeyIgnoresTheSeedOnly()
         {
             Assert.That(RunStore.DrillKey(stream(1)), Is.EqualTo(RunStore.DrillKey(stream(2))));

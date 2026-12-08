@@ -1,0 +1,257 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Offbeat.Core.Drills;
+using Offbeat.Core.Scoring;
+using Offbeat.Game.Drills;
+using Offbeat.Game.Graphics;
+using Offbeat.Game.Progress;
+using Offbeat.Game.Store;
+using osu.Framework.Allocation;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Sprites;
+using osu.Framework.Logging;
+
+namespace Offbeat.Game.Screens
+{
+    /// <summary>
+    /// How you're getting on: each drill's results over time, your top comfortable speed, your offset history, and CSV
+    /// exports of everything.
+    /// </summary>
+    public partial class ProgressScreen : OffbeatScreen
+    {
+        private const int drills_listed = 8;
+        private static readonly CultureInfo invariant = CultureInfo.InvariantCulture;
+
+        public override string Title => "Progress";
+
+        [Resolved(CanBeNull = true)]
+        private RunStore? runs { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private ProfileStore? profiles { get; set; }
+
+        private FillFlowContainer drillList = null!, drillCharts = null!;
+        private Container ladderChart = null!, offsetChart = null!;
+        private SpriteText exportMessage = null!;
+
+        /// <summary>The drill whose history is shown.</summary>
+        public DrillSpec? Selected { get; private set; }
+
+        /// <summary>The charts on screen (for tests).</summary>
+        public IEnumerable<ProgressChart> Charts => drillCharts.OfType<ProgressChart>().Concat(ladderChart.OfType<ProgressChart>()).Concat(offsetChart.OfType<ProgressChart>());
+
+        /// <summary>The last export's file paths (for tests).</summary>
+        public IReadOnlyList<string> Exported { get; private set; } = Array.Empty<string>();
+
+        /// <summary>Where exports are written. Documents\Offbeat unless a test says otherwise.</summary>
+        public string ExportFolder { get; set; } = CsvExport.Folder;
+
+        [BackgroundDependencyLoader]
+        private void load()
+        {
+            Body.Child = new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Vertical,
+                Spacing = new osuTK.Vector2(0, 40),
+                Children = new Drawable[]
+                {
+                    section("Drills", new FillFlowContainer
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Direction = FillDirection.Vertical,
+                        Spacing = new osuTK.Vector2(0, 20),
+                        Children = new Drawable[]
+                        {
+                            drillList = new FillFlowContainer
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                AutoSizeAxes = Axes.Y,
+                                Direction = FillDirection.Full,
+                                Margin = new MarginPadding { Left = -16 },
+                            },
+                            drillCharts = new FillFlowContainer
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                AutoSizeAxes = Axes.Y,
+                                Direction = FillDirection.Vertical,
+                                Spacing = new osuTK.Vector2(0, 28),
+                            },
+                        },
+                    }),
+                    section("Top comfortable speed (BPM ladders)", ladderChart = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y }),
+                    section("Offset", offsetChart = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y }),
+                    section("Export", new FillFlowContainer
+                    {
+                        AutoSizeAxes = Axes.Both,
+                        Direction = FillDirection.Vertical,
+                        Spacing = new osuTK.Vector2(0, 8),
+                        Children = new Drawable[]
+                        {
+                            new FillFlowContainer
+                            {
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Horizontal,
+                                Spacing = new osuTK.Vector2(16, 0),
+                                Margin = new MarginPadding { Left = -16 },
+                                Children = new Drawable[]
+                                {
+                                    new OffbeatButton("Export drill runs (CSV)", () => Export(runsOnly: true)),
+                                    new OffbeatButton("Export offset tests (CSV)", () => Export(runsOnly: false)),
+                                },
+                            },
+                            exportMessage = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
+                        },
+                    }),
+                },
+            };
+
+            showDrills();
+            showLadders();
+            showOffsets();
+        }
+
+        /// <summary>Shows <paramref name="spec"/>'s history.</summary>
+        public void Select(DrillSpec spec)
+        {
+            Selected = spec ?? throw new ArgumentNullException(nameof(spec));
+            drillCharts.Clear();
+
+            var history = safely(() => runs?.History(spec), Array.Empty<StoredRun>())!;
+            drillCharts.Add(new SpriteText { Text = spec.Describe(), Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER });
+
+            switch (spec)
+            {
+                case SpeedTestDrill:
+                    drillCharts.Add(new ProgressChart("Taps per second", points(history, s => s.TapsPerSecond), v => v.ToString("0.00", invariant)));
+                    break;
+
+                case BpmLadderDrill:
+                    // Runs that cleared nothing have no top set to chart.
+                    var cleared = history.Where(r => r.Summary.TopBpm > 0).ToList();
+                    drillCharts.Add(new ProgressChart("Top BPM cleared", points(cleared, s => s.TopBpm), v => v.ToString("0", invariant)));
+                    drillCharts.Add(new ProgressChart("Unstable rate at the top set (lower is better)", points(cleared, s => s.TopSetUnstableRate), v => v.ToString("0", invariant)));
+                    break;
+
+                default:
+                    // OD changes accuracy, so only runs at one OD (the latest's) share a chart. UR hardly depends on it: all runs.
+                    var accuracy = spec is AlternateCheckDrill { Strict: false } ? (Func<DrillSummary, double>)(s => s.KeyedAccuracy) : s => s.Accuracy;
+                    double od = history.Count > 0 ? history[^1].OverallDifficulty : 8;
+                    var atOd = history.Where(r => r.OverallDifficulty == od).ToList();
+                    drillCharts.Add(new ProgressChart($"Accuracy at OD {od.ToString("0.#", invariant)}", points(atOd, s => accuracy(s) * 100), v => v.ToString("0.0", invariant) + "%"));
+                    drillCharts.Add(new ProgressChart("Unstable rate, any OD (lower is better)", points(history, s => s.UnstableRate), v => v.ToString("0", invariant)));
+                    break;
+            }
+        }
+
+        /// <summary>Writes the runs or offset results to a CSV file.</summary>
+        public void Export(bool runsOnly)
+        {
+            try
+            {
+                var names = (profiles?.Profiles() ?? Array.Empty<HardwareProfile>()).ToDictionary(p => p.Id, p => p.Name);
+                var allRuns = runsOnly ? runs?.All() ?? Array.Empty<StoredRun>() : Array.Empty<StoredRun>();
+                var allResults = runsOnly ? Array.Empty<OffsetResult>() : profiles?.Results() ?? Array.Empty<OffsetResult>();
+
+                if (allRuns.Count + allResults.Count == 0)
+                {
+                    Exported = Array.Empty<string>();
+                    exportMessage.Text = runsOnly ? "No drill runs to export yet." : "No offset tests to export yet.";
+                    return;
+                }
+
+                string path = runsOnly
+                    ? CsvExport.Write(ExportFolder, "offbeat-runs", CsvExport.Runs(allRuns, names), DateTimeOffset.Now)
+                    : CsvExport.Write(ExportFolder, "offbeat-offsets", CsvExport.Offsets(allResults, names), DateTimeOffset.Now);
+
+                Exported = new[] { path };
+                exportMessage.Text = $"Saved to {path}";
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+            {
+                Logger.Error(e, "Couldn't export.");
+                exportMessage.Text = "Couldn't export: " + e.Message;
+            }
+        }
+
+        private void showDrills()
+        {
+            var played = safely(() => runs?.Drills(), Array.Empty<(DrillSpec, int)>())!;
+            drillList.Clear();
+
+            if (played.Count == 0)
+            {
+                drillCharts.Add(new SpriteText { Text = "Finish a drill and its results will show here.", Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED });
+                return;
+            }
+
+            foreach (var (spec, count) in played.Take(drills_listed))
+            {
+                var chosen = spec;
+                drillList.Add(new OffbeatButton($"{spec.Describe()} ({count.ToString(invariant)})", () => Select(chosen)));
+            }
+
+            Select(played[0].Spec);
+        }
+
+        private void showLadders()
+        {
+            // Every ladder, whatever its settings: the tempo cleared is comparable.
+            var ladders = safely(() => runs?.All(), Array.Empty<StoredRun>())!
+                .Where(r => r.Spec is BpmLadderDrill && r.Summary.Completed && r.Summary.TopBpm > 0)
+                .ToList();
+
+            ladderChart.Child = new ProgressChart("Highest tempo cleared", points(ladders, s => s.TopBpm), v => v.ToString("0", invariant) + " BPM");
+        }
+
+        private void showOffsets()
+        {
+            HardwareProfile? profile = safely(() => profiles?.IsAvailable == true ? profiles.Current() : null, null);
+            var results = profile == null
+                ? new List<OffsetResult>()
+                : safely(() => profiles!.Results(profile), Array.Empty<OffsetResult>())!
+                  // Only results the Offset screen would have recommended (not ones a whole beat out, or clamped).
+                  .Where(r => r.Mode == OffsetTestMode.Audio && OffsetRecommendation.IsReliable(r.MeanNanos, 60e9 / r.Bpm))
+                  .ToList();
+
+            offsetChart.Child = new ProgressChart(
+                profile == null ? "Recommended osu!lazer offset" : $"Recommended osu!lazer offset ({profile.Name})",
+                results.Select(r => new ChartPoint(r.CreatedAt, r.RecommendedLazer)).ToList(),
+                v => v.ToString("+0;−0;0", invariant) + " ms");
+        }
+
+        private static List<ChartPoint> points(IEnumerable<StoredRun> runs, Func<DrillSummary, double> value) =>
+            runs.Select(r => new ChartPoint(r.CreatedAt, value(r.Summary))).Where(p => double.IsFinite(p.Value)).ToList();
+
+        private static T? safely<T>(Func<T?> read, T? fallback)
+        {
+            try
+            {
+                return read() ?? fallback;
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or ArgumentException)
+            {
+                Logger.Error(e, "Couldn't read progress.");
+                return fallback;
+            }
+        }
+
+        private static FillFlowContainer section(string title, Drawable content) => new FillFlowContainer
+        {
+            RelativeSizeAxes = Axes.X,
+            AutoSizeAxes = Axes.Y,
+            Direction = FillDirection.Vertical,
+            Spacing = new osuTK.Vector2(0, 12),
+            Children = new[]
+            {
+                new SpriteText { Text = title, Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium), Colour = OffbeatColours.PAPER },
+                content,
+            },
+        };
+    }
+}
