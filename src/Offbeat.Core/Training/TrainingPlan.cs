@@ -49,6 +49,9 @@ namespace Offbeat.Core.Training
         public const int MAX_ITEMS = 20;
         public const int MAX_SETS = 20;
 
+        /// <summary>Drills in the whole plan: keeps every valid plan small enough to share and publish.</summary>
+        public const int MAX_TOTAL_ITEMS = 600;
+
         /// <summary>The plan format version, for sharing.</summary>
         [JsonRequired]
         public int Version { get; init; } = CURRENT_VERSION;
@@ -70,6 +73,9 @@ namespace Offbeat.Core.Training
                 throw new ArgumentException("Keep the description to 500 characters.", nameof(Description));
             if (Sessions is null || Sessions.Count is 0 or > MAX_SESSIONS)
                 throw new ArgumentException($"A plan has 1 to {MAX_SESSIONS} sessions.", nameof(Sessions));
+
+            if (Sessions.Sum(s => s?.Items?.Count ?? 0) > MAX_TOTAL_ITEMS)
+                throw new ArgumentException($"A plan has at most {MAX_TOTAL_ITEMS} drills in all.", nameof(Sessions));
 
             foreach (var session in Sessions)
             {

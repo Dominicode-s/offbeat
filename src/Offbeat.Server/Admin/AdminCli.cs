@@ -28,6 +28,7 @@ namespace Offbeat.Server.Admin
               drills                       Ranked drills.
               rank <spec.json> <od> <title...>   Make a ranked drill from a spec file.
               unrank <drill id> [note]     Stop a drill taking runs (its board stays readable).
+              hide-plan <code> [note]      Stop a published plan being fetched.
               audit [limit]                The audit log, newest first.
             """;
 
@@ -73,6 +74,9 @@ namespace Offbeat.Server.Admin
 
                     case "unrank" when args.Length > 1:
                         return await unrank(database, output, actor, id(args[1]), note, cancellation).ConfigureAwait(false);
+
+                    case "hide-plan" when args.Length > 1:
+                        return await hidePlan(database, output, actor, args[1], note, cancellation).ConfigureAwait(false);
 
                     case "audit":
                         return await audit(database, output, args.Length > 1 ? int.Parse(args[1], CultureInfo.InvariantCulture) : 50, cancellation).ConfigureAwait(false);
@@ -173,6 +177,27 @@ namespace Offbeat.Server.Admin
 
             await Audit.WriteAsync(database, actor, action, $"run:{runId}", note, cancellation).ConfigureAwait(false);
             await output.WriteLineAsync($"Run {runId} is now {status}.").ConfigureAwait(false);
+            return 0;
+        }
+
+        private static async Task<int> hidePlan(NpgsqlDataSource database, TextWriter output, string actor, string code, string note, CancellationToken cancellation)
+        {
+            if (!Offbeat.Core.Training.PlanShare.IsPublishedCode(code, out string normalised))
+            {
+                await output.WriteLineAsync($"\"{code}\" isn't a plan code.").ConfigureAwait(false);
+                return 2;
+            }
+
+            await using var command = database.CreateCommand("UPDATE shared_plans SET hidden = true WHERE code = $1 RETURNING code");
+            command.Parameters.Add(new NpgsqlParameter { Value = normalised });
+            if (await command.ExecuteScalarAsync(cancellation).ConfigureAwait(false) == null)
+            {
+                await output.WriteLineAsync($"No plan {normalised}.").ConfigureAwait(false);
+                return 1;
+            }
+
+            await Audit.WriteAsync(database, actor, "plan-hidden", $"plan:{normalised}", note, cancellation).ConfigureAwait(false);
+            await output.WriteLineAsync($"Plan {normalised} is hidden.").ConfigureAwait(false);
             return 0;
         }
 

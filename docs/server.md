@@ -69,6 +69,8 @@ Windows Credential Manager. Starting sign-ins is limited to 10 a minute per addr
 | `POST /v1/auth/complete` | `{loginId, code}` → `{sessionToken, player}`, once. |
 | `GET /v1/me` | The signed-in player (`Authorization: Bearer {token}`). |
 | `POST /v1/auth/logout` | Ends the session. |
+| `POST /v1/plans` | `{plan}` (a training plan as Offbeat writes it) → `{code}`. Signed in; checked and stored without drill seeds; 20 a day per player. |
+| `GET /v1/plans/{code}` | `{code, plan, author, publishedAt}`. Codes are 8 characters (dashes, spaces and case ignored). Hidden plans and banned players' plans aren't served. |
 
 ## Moderation
 
@@ -89,6 +91,7 @@ docker compose -f deploy/compose.yaml exec server dotnet Offbeat.Server.dll admi
 | `drills` | Ranked drills and challenges, with how many players each has. |
 | `rank <spec.json> <od> <title…>` | Make a ranked drill from a drill spec (as `DrillJson` writes them). |
 | `unrank <drill id> [note]` | Stop a drill taking runs; its board stays readable. |
+| `hide-plan <code> [note]` | Stop a published plan being served. |
 | `audit [limit]` | Everything above, and every automatic flag, newest first. |
 
 Every change is written to the audit log with who ran it: inside the container that's always "app", so name yourself with
