@@ -54,6 +54,9 @@ namespace Offbeat.Game.Drills
         /// <summary>The drill as set (its seed is 0: each play gets its own).</summary>
         public DrillSpec Spec { get; private set; } = DrillCatalogue.TYPES[0].Default;
 
+        /// <summary>Whether to offer saving presets (off when the editor is part of something else, like the plan editor).</summary>
+        public bool ShowSaving { get; init; } = true;
+
         /// <summary>Why the drill as set can't be played, or null if it can.</summary>
         public string? Problem { get; private set; }
 
@@ -131,7 +134,7 @@ namespace Offbeat.Game.Drills
                 },
             };
 
-            if (presets?.IsAvailable != true)
+            if (presets?.IsAvailable != true || !ShowSaving)
                 saving.Hide();
 
             type.Changed += onTypeChanged;

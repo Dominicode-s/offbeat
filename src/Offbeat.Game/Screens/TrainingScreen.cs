@@ -1,0 +1,317 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using Offbeat.Core.Training;
+using Offbeat.Game.Audio;
+using Offbeat.Game.Drills;
+using Offbeat.Game.Graphics;
+using Offbeat.Game.Shell;
+using Offbeat.Game.Store;
+using Offbeat.Game.Training;
+using osu.Framework.Allocation;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Sprites;
+using osu.Framework.Logging;
+using osu.Framework.Screens;
+
+namespace Offbeat.Game.Screens
+{
+    /// <summary>
+    /// Training plans: follow one (a starter plan or your own) and do its sessions in order, or make your own.
+    /// </summary>
+    public partial class TrainingScreen : OffbeatScreen
+    {
+        public override string Title => "Training";
+
+        [Resolved(CanBeNull = true)]
+        private PlanStore? plans { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private ProfileStore? profiles { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private AudioOutputMonitor? output { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private OffbeatShell? shell { get; set; }
+
+        private FillFlowContainer browse = null!, planList = null!, details = null!;
+        private Container running = null!, editing = null!;
+        private SpriteText current = null!, message = null!;
+        private OffbeatButton startNext = null!;
+
+        /// <summary>The plan whose details are shown.</summary>
+        public PlanEntry? Selected { get; private set; }
+
+        /// <summary>The session being played, if one is.</summary>
+        public SessionRunner? Runner { get; private set; }
+
+        /// <summary>The plan editor, while open.</summary>
+        public PlanEditor? Editor { get; private set; }
+
+        [BackgroundDependencyLoader]
+        private void load()
+        {
+            Body.Child = new Container
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Children = new Drawable[]
+                {
+                    browse = new FillFlowContainer
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Direction = FillDirection.Vertical,
+                        Spacing = new osuTK.Vector2(0, 24),
+                        Children = new Drawable[]
+                        {
+                            new FillFlowContainer
+                            {
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Vertical,
+                                Spacing = new osuTK.Vector2(0, 8),
+                                Children = new Drawable[]
+                                {
+                                    current = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
+                                    startNext = new OffbeatButton("Start", () => StartNext(), primary: true) { X = -16 },
+                                },
+                            },
+                            new SpriteText { Text = "Plans", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                            planList = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Full, Margin = new MarginPadding { Left = -16 } },
+                            details = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical, Spacing = new osuTK.Vector2(0, 12) },
+                            message = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
+                        },
+                    },
+                    running = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y },
+                    editing = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y },
+                },
+            };
+
+            refresh();
+        }
+
+        /// <summary>Shows a plan's details.</summary>
+        public void Select(PlanEntry entry)
+        {
+            Selected = entry ?? throw new ArgumentNullException(nameof(entry));
+            details.Clear();
+
+            var plan = entry.Plan;
+            int next = plans?.NextSession(entry.Key) ?? 0;
+            bool following = plans?.ActiveKey == entry.Key;
+
+            details.Add(new SpriteText { Text = plan.Name, Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER });
+            details.Add(new TextFlowContainer(t =>
+            {
+                t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
+                t.Colour = OffbeatColours.MUTED;
+            })
+            {
+                Width = 720,
+                AutoSizeAxes = Axes.Y,
+                Text = $"{plan.Description} {plan.Sessions.Count} sessions."
+                       + (next > 0 ? $" You've done {Math.Min(next, plan.Sessions.Count)}." : string.Empty),
+            });
+
+            var actions = new FillFlowContainer
+            {
+                AutoSizeAxes = Axes.Both,
+                Direction = FillDirection.Horizontal,
+                Spacing = new osuTK.Vector2(16, 0),
+                Margin = new MarginPadding { Left = -16 },
+            };
+            if (!following)
+                actions.Add(new OffbeatButton("Follow this plan", () => Follow(entry)));
+            actions.Add(new OffbeatButton(entry.IsStarter ? "Copy and change it" : "Change it", () => OpenEditor(entry)));
+            if (!entry.IsStarter)
+                actions.Add(new OffbeatButton("Delete it", () => delete(entry)));
+            if (next > 0)
+                actions.Add(new OffbeatButton("Start it again", () => restart(entry)));
+            details.Add(actions);
+
+            if (next < plan.Sessions.Count)
+            {
+                var session = plan.Sessions[next];
+                details.Add(new SpriteText { Text = $"Next: {session.Name}", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED });
+                foreach (var item in session.Items)
+                {
+                    details.Add(new SpriteText
+                    {
+                        Text = $"{item.Drill.Describe()} × {item.Sets}" + (item.Target is PlanTarget t ? $" · {t.Describe()}" : string.Empty),
+                        Font = OffbeatFont.Sans(OffbeatFont.BODY),
+                        Colour = OffbeatColours.PAPER,
+                    });
+                }
+            }
+        }
+
+        /// <summary>Makes <paramref name="entry"/> the plan being followed.</summary>
+        public void Follow(PlanEntry entry)
+        {
+            if (plans == null)
+                return;
+            plans.ActiveKey = entry.Key;
+            refresh();
+        }
+
+        /// <summary>Plays the followed plan's next session.</summary>
+        public void StartNext()
+        {
+            if (plans?.Active is not PlanEntry active)
+                return;
+
+            int index = plans.NextSession(active.Key);
+            if (index >= active.Plan.Sessions.Count)
+                return;
+
+            var runner = new SessionRunner(active.Plan.Sessions[index], PlayerSetup.For(profiles, output));
+            runner.Finished += (met, targets, complete) => sessionOver(active, index, met, targets, complete, runner.StoppedByPlayer);
+            Runner = runner;
+            running.Child = runner;
+            browse.FadeOut(TRANSITION_MS);
+            running.FadeIn(TRANSITION_MS);
+            Scroll.ScrollToStart(false);
+        }
+
+        /// <summary>Opens the editor on <paramref name="entry"/> (a copy, for a starter plan), or a blank plan.</summary>
+        public void OpenEditor(PlanEntry? entry)
+        {
+            var editor = new PlanEditor(entry?.IsStarter == true ? entry.Plan with { Name = entry.Plan.Name + " (mine)" } : entry?.Plan);
+            editor.Saved += plan => save(plan, entry?.IsStarter == false ? entry : null);
+            editor.Cancelled += closeEditor;
+            Editor = editor;
+            editing.Child = editor;
+            browse.FadeOut(TRANSITION_MS);
+            editing.FadeIn(TRANSITION_MS);
+            Scroll.ScrollToStart(false);
+        }
+
+        private void save(TrainingPlan plan, PlanEntry? replacing)
+        {
+            if (plans == null)
+            {
+                Editor?.ShowProblem("Plans can't be saved this session.");
+                return;
+            }
+
+            try
+            {
+                var saved = plans.Save(plan, replacing?.Id);
+
+                // Progress is "sessions done so far": if the sessions it counted changed it no longer lines up, so start
+                // again. Sessions added at the end don't disturb it.
+                if (replacing != null && !plan.Sessions.Take(replacing.Plan.Sessions.Count).SequenceEqual(replacing.Plan.Sessions))
+                {
+                    try
+                    {
+                        plans.Restart(saved.Key);
+                    }
+                    catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+                    {
+                        Logger.Error(e, "Saved a plan but couldn't restart its progress.");
+                    }
+                }
+
+                closeEditor();
+                refresh();
+                Select(plans.Find(saved.Key) ?? saved);
+            }
+            catch (ArgumentException e)
+            {
+                Editor?.ShowProblem(e.Message.Split(" (Parameter")[0]);
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+            {
+                Logger.Error(e, "Couldn't save a plan.");
+                Editor?.ShowProblem("Couldn't save the plan.");
+            }
+        }
+
+        private void closeEditor()
+        {
+            editing.FadeOut(TRANSITION_MS).OnComplete(e => e.Clear());
+            Editor = null;
+            browse.FadeIn(TRANSITION_MS);
+        }
+
+        private void sessionOver(PlanEntry plan, int index, int met, int targets, bool complete, bool stopped)
+        {
+            running.FadeOut(TRANSITION_MS).OnComplete(r => r.Clear());
+            Runner = null;
+            browse.FadeIn(TRANSITION_MS);
+
+            if (complete)
+            {
+                try
+                {
+                    plans?.RecordSession(plan.Key, index, met, targets);
+                }
+                catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+                {
+                    Logger.Error(e, "Couldn't record a session.");
+                }
+            }
+
+            refresh();
+            message.Text = stopped ? "Session stopped. It'll be waiting next time."
+                : !complete
+                ? "Session not counted: it needs a finished run of every drill. It'll be waiting next time."
+                : targets == 0 ? "Session done." : $"Session done: {met} of {targets} targets met.";
+        }
+
+        private void delete(PlanEntry entry)
+        {
+            plans?.Delete(entry);
+            Selected = null;
+            refresh();
+        }
+
+        private void restart(PlanEntry entry)
+        {
+            plans?.Restart(entry.Key);
+            refresh();
+        }
+
+        private void refresh()
+        {
+            message.Text = string.Empty;
+            var all = plans?.All() ?? StarterPlans.ALL.Select(p => new PlanEntry("starter:" + p.Name, p, null)).ToList();
+
+            planList.Clear();
+            foreach (var entry in all)
+            {
+                var chosen = entry;
+                planList.Add(new OffbeatButton(entry.Plan.Name, () => Select(chosen)));
+            }
+
+            planList.Add(new OffbeatButton("New plan", () => OpenEditor(null)));
+
+            if (plans?.Active is PlanEntry active)
+            {
+                int next = plans.NextSession(active.Key);
+                bool finished = next >= active.Plan.Sessions.Count;
+                current.Text = finished
+                    ? $"You've finished {active.Plan.Name}. Start it again, or pick another."
+                    : $"Following {active.Plan.Name}: session {(next + 1).ToString(CultureInfo.InvariantCulture)} of {active.Plan.Sessions.Count}, {active.Plan.Sessions[next].Name}.";
+                startNext.Text = $"Start session {(next + 1).ToString(CultureInfo.InvariantCulture)}";
+                startNext.Alpha = finished ? 0 : 1;
+                Select(Selected is PlanEntry s && all.Any(e => e.Key == s.Key) ? all.First(e => e.Key == s.Key) : active);
+            }
+            else
+            {
+                current.Text = plans == null ? "Plans can't be saved this session." : "Pick a plan to follow.";
+                startNext.Alpha = 0;
+                Select(Selected is PlanEntry s && all.Any(e => e.Key == s.Key) ? all.First(e => e.Key == s.Key) : all[0]);
+            }
+        }
+
+        public override bool OnExiting(ScreenExitEvent e)
+        {
+            Runner?.Player?.Stop();
+            shell?.InputLocked = false;
+            return base.OnExiting(e);
+        }
+    }
+}
