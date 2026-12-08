@@ -54,14 +54,25 @@ namespace Offbeat.Server.Runs
 
         public static void Map(IEndpointRouteBuilder app)
         {
-            app.MapGet("/v1/drills/ranked", ranked);
+            app.MapGet("/v1/drills/ranked", ranked).RequireRateLimiting(RateLimits.READS);
             app.MapPost("/v1/runs", submit).RequireRateLimiting(RateLimits.RUNS).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2 * MAX_LOG_BYTES));
         }
 
+        /// <summary>
+        /// Drills that take runs: the standing ranked drills, and the challenge whose week is running (made if need be). A past
+        /// week's challenge no longer does.
+        /// </summary>
+        internal const string TAKES_RUNS = """
+            ranked AND (id NOT IN (SELECT drill_id FROM challenges)
+                        OR id IN (SELECT drill_id FROM challenges WHERE starts_at <= now() AND now() < ends_at))
+            """;
+
         private static async Task<IResult> ranked(NpgsqlDataSource database, CancellationToken cancellation)
         {
+            await Challenges.Weekly.EnsureCurrentAsync(database, null, cancellation).ConfigureAwait(false);
+
             var drills = new List<RankedDrill>();
-            await using var command = database.CreateCommand("SELECT id, title, spec::text, od FROM drills WHERE ranked ORDER BY id");
+            await using var command = database.CreateCommand($"SELECT id, title, spec::text, od FROM drills WHERE {TAKES_RUNS} ORDER BY id");
             await using var reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellation).ConfigureAwait(false))
             {
@@ -108,7 +119,7 @@ namespace Offbeat.Server.Runs
             // The drill as the server knows it: the client doesn't get to say what was played.
             DrillSpec spec;
             double od;
-            await using (var command = database.CreateCommand("SELECT spec::text, od FROM drills WHERE id = $1 AND ranked"))
+            await using (var command = database.CreateCommand($"SELECT spec::text, od FROM drills WHERE id = $1 AND {TAKES_RUNS}"))
             {
                 command.Parameters.Add(new NpgsqlParameter { Value = submission.DrillId });
                 await using var reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);

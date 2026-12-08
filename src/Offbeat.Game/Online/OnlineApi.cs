@@ -34,6 +34,9 @@ namespace Offbeat.Game.Online
         }
     }
 
+    /// <summary>This week's challenge: a ranked drill, and when its week ends.</summary>
+    public sealed record Challenge(RankedDrillInfo Drill, DateTimeOffset StartsAt, DateTimeOffset EndsAt);
+
     /// <summary>One player's best run on a leaderboard.</summary>
     public sealed record BoardEntry(long Rank, Player Player, long RunId, double Accuracy, double KeyedAccuracy, double UnstableRate,
                                     double TapsPerSecond, double TopBpm, double TopSetUnstableRate, DateTimeOffset SubmittedAt);
@@ -131,6 +134,9 @@ namespace Offbeat.Game.Online
             }
         }
 
+        public Task<Challenge> CurrentChallengeAsync(CancellationToken cancellation) =>
+            send(new HttpRequestMessage(HttpMethod.Get, "v1/challenges/current"), OnlineJsonContext.Default.Challenge, cancellation);
+
         /// <summary>A page of a ranked drill's leaderboard ("global", "country", "bracket" or "friends").</summary>
         public Task<Board> LeaderboardAsync(long drillId, string scope, int page, string? session, CancellationToken cancellation)
         {
@@ -224,7 +230,7 @@ namespace Offbeat.Game.Online
                     if (response.StatusCode == HttpStatusCode.UpgradeRequired)
                         throw new OnlineException("This version of Offbeat is too old to submit runs. Update it.") { Permanent = true };
                     if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge)
-                        throw new OnlineException("The server doesn't take that (any more).") { Permanent = true };
+                        throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "The server doesn't take that (any more).") { Permanent = true };
                     if (response.StatusCode == HttpStatusCode.BadRequest)
                         throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "The server didn't accept that.") { Permanent = true };
                     if (!response.IsSuccessStatusCode)
@@ -265,6 +271,7 @@ namespace Offbeat.Game.Online
     [JsonSerializable(typeof(SubmittedRun))]
     [JsonSerializable(typeof(List<RankedDrillInfo>))]
     [JsonSerializable(typeof(Board))]
+    [JsonSerializable(typeof(Challenge))]
     [JsonSerializable(typeof(List<Player>))]
     internal sealed partial class OnlineJsonContext : JsonSerializerContext
     {
