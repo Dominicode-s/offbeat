@@ -39,7 +39,8 @@ namespace Offbeat.Game.Progress
                     all.Select(r => new AchievementRun(r.CreatedAt, r.Spec, r.Summary)).ToList(),
                     all.Select(r => PracticeCalendar.LocalDay(r.CreatedAt, Zone)).ToList(),
                     profiles?.Results().Select(r => r.CreatedAt).ToList() ?? (IReadOnlyList<DateTimeOffset>)Array.Empty<DateTimeOffset>(),
-                    plans?.PlansFinishedAt() ?? Array.Empty<DateTimeOffset>());
+                    plans?.PlansFinishedAt() ?? Array.Empty<DateTimeOffset>(),
+                    Zone);
                 return Achievements.Of(history);
             }
             catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or FormatException)
@@ -50,9 +51,17 @@ namespace Offbeat.Game.Progress
         }
 
         /// <summary>
-        /// Achievements earned since this was last asked, and remembers them as seen. The first time, everything already
-        /// earned is taken as seen: a long history shouldn't arrive as a flood.
+        /// The first time ever, takes everything already earned as seen (a long history shouldn't arrive as a flood). Call
+        /// it before saving anything new (a screen does on load), so what the next run earns is still news.
         /// </summary>
+        public void Prime()
+        {
+            if (database?.IsUsable != true || database.GetSetting(SEEN_SETTING) != null)
+                return;
+            database.SetSetting(SEEN_SETTING, string.Join(',', Earned().Select(e => e.Achievement.Id)));
+        }
+
+        /// <summary>Achievements earned since this was last asked, and remembers them as seen. Any thread.</summary>
         public IReadOnlyList<Earned> TakeNew()
         {
             var earned = Earned();

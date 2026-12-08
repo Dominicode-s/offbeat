@@ -34,7 +34,8 @@ namespace Offbeat.Game.Tests.Progress
         {
             runs.Save(RunStoreTest.Played(new StreamDrill { Bpm = 120, Notes = 32 }), null);
             Assert.That(tracker.Earned().Select(e => e.Achievement.Id), Does.Contain("first-drill"));
-            Assert.That(tracker.TakeNew(), Is.Empty, "already there the first time it's asked");
+            tracker.Prime();
+            Assert.That(tracker.TakeNew(), Is.Empty, "already there when the screen first opened");
 
             runs.Save(RunStoreTest.Played(new StreamDrill { Bpm = 200, Notes = 64 }), null);
             Assert.That(tracker.TakeNew().Select(e => e.Achievement.Id), Is.EquivalentTo(new[] { "stream-180", "stream-200" }));
@@ -44,9 +45,30 @@ namespace Offbeat.Game.Tests.Progress
         [Test]
         public void TestFirstEverRunIsAnnounced()
         {
-            Assert.That(tracker.TakeNew(), Is.Empty);
+            // As the app does it: primed when the screen opens, then the run saved, then asked.
+            tracker.Prime();
             runs.Save(RunStoreTest.Played(new StreamDrill { Bpm = 120, Notes = 32 }), null);
             Assert.That(tracker.TakeNew().Single().Achievement.Id, Is.EqualTo("first-drill"));
+        }
+
+        [Test]
+        public void TestPlansThatWerentFinishedDontCount()
+        {
+            // Five of ten sessions done, then the plan's cut to five: its old session 5 isn't its new last.
+            var plan = plans.Save(PlanStoreTest.Small(sessions: 10));
+            for (int i = 0; i < 5; i++)
+                plans.RecordSession(plan.Key, i, 0, 0);
+            plans.Save(PlanStoreTest.Small(sessions: 5), plan.Id);
+            plans.Restart(plan.Key);
+
+            // A deleted plan's progress, then a shorter plan in the same row.
+            var other = plans.Save(PlanStoreTest.Small("Other", sessions: 6));
+            plans.RecordSession(other.Key, 0, 0, 0);
+            plans.RecordSession(other.Key, 1, 0, 0);
+            plans.Delete(other);
+            plans.Save(PlanStoreTest.Small("Third", sessions: 2));
+
+            Assert.That(plans.PlansFinishedAt(), Is.Empty);
         }
 
         [Test]

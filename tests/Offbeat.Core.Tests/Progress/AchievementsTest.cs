@@ -74,6 +74,38 @@ namespace Offbeat.Core.Tests.Progress
         }
 
         [Test]
+        public void TestRunsLeftToRunOutDontCount()
+        {
+            var untouched = new AchievementRun(start, new StreamDrill(), summary(hits: 0));
+            Assert.That(ids(history(untouched)), Is.Empty);
+        }
+
+        [Test]
+        public void TestShortSpeedTestsDontCount()
+        {
+            Assert.That(ids(history(new AchievementRun(start, new SpeedTestDrill { Taps = 10 }, summary(tps: 16)))), Does.Not.Contain("speed-12"));
+            Assert.That(ids(history(new AchievementRun(start, new SpeedTestDrill { Seconds = 5 }, summary(tps: 16)))), Does.Not.Contain("speed-12"));
+            Assert.That(ids(history(new AchievementRun(start, new SpeedTestDrill { Taps = 100 }, summary(tps: 16)))), Does.Contain("speed-15"));
+        }
+
+        [Test]
+        public void TestALadderStoppedAfterClearingCounts() =>
+            Assert.That(ids(history(new AchievementRun(start, new BpmLadderDrill(), summary(topBpm: 230, completed: false)))), Does.Contain("ladder-220"));
+
+        [Test]
+        public void TestSteadinessNeedsAccuracy() =>
+            Assert.That(ids(history(new AchievementRun(start, new StreamDrill(), summary(ur: 50, accuracy: 0.7)))), Does.Not.Contain("ur-80"));
+
+        [Test]
+        public void TestStreaksAreDatedInTheirZone()
+        {
+            var newYork = TimeZoneInfo.CreateCustomTimeZone("minus5", TimeSpan.FromHours(-5), "minus5", "minus5");
+            var days = Enumerable.Range(0, 7).Select(d => new DateOnly(2026, 12, 2).AddDays(d)).ToArray();
+            var earned = Achievements.Of(new AchievementHistory(Array.Empty<AchievementRun>(), days, Array.Empty<DateTimeOffset>(), Array.Empty<DateTimeOffset>(), newYork));
+            Assert.That(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(earned.Single().At, newYork).DateTime), Is.EqualTo(new DateOnly(2026, 12, 8)));
+        }
+
+        [Test]
         public void TestDeathstreamAndPlans()
         {
             var h = new AchievementHistory(

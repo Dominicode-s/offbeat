@@ -120,6 +120,16 @@ namespace Offbeat.Game.Store
 
             CREATE INDEX plan_sessions_by_plan ON plan_sessions (plan_key, completed_at);
             """,
+
+            // 7: plans finished, recorded as they're finished (working it out later from keys that move on restart and
+            // delete, and plans that get edited, isn't reliable).
+            """
+            CREATE TABLE plans_finished (
+                id          INTEGER PRIMARY KEY,
+                plan_name   TEXT NOT NULL,
+                finished_at INTEGER NOT NULL
+            ) STRICT;
+            """,
         };
     }
 }

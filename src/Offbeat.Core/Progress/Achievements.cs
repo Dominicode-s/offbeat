@@ -13,11 +13,13 @@ namespace Offbeat.Core.Progress
     /// <param name="PractiseDays">The local day of each run (for streaks).</param>
     /// <param name="OffsetTests">When each offset test was finished.</param>
     /// <param name="PlansFinished">When each training plan was finished (its last session).</param>
+    /// <param name="Zone">The time zone <paramref name="PractiseDays"/> are in (streaks are dated in it); UTC if null.</param>
     public sealed record AchievementHistory(
         IReadOnlyList<AchievementRun> Runs,
         IReadOnlyList<DateOnly> PractiseDays,
         IReadOnlyList<DateTimeOffset> OffsetTests,
-        IReadOnlyList<DateTimeOffset> PlansFinished);
+        IReadOnlyList<DateTimeOffset> PlansFinished,
+        TimeZoneInfo? Zone = null);
 
     /// <summary>An achievement: what it's called and what earns it.</summary>
     public sealed record Achievement(string Id, string Title, string Description);
@@ -44,13 +46,16 @@ namespace Offbeat.Core.Progress
             (new Achievement("stream-180", "Stream 180", "Finish a stream of 64 notes or more at 180 BPM, with 90% accuracy."), h => stream(h, 180)),
             (new Achievement("stream-200", "Stream 200", "Finish a stream of 64 notes or more at 200 BPM, with 90% accuracy."), h => stream(h, 200)),
             (new Achievement("stream-230", "Stream 230", "Finish a stream of 64 notes or more at 230 BPM, with 90% accuracy."), h => stream(h, 230)),
-            (new Achievement("deathstream", "The long haul", "Finish a deathstream of a minute or more, with 90% accuracy."),
-                h => firstRun(h, r => r.Spec is DeathstreamDrill { Seconds: >= 60 } && r.Summary.Accuracy >= TEMPO_ACCURACY)),
-            (new Achievement("ur-80", "Steady hands", $"Finish a drill of {UR_MIN_HITS}+ hits with a UR under 80."), h => steady(h, 80)),
-            (new Achievement("ur-60", "Metronomic", $"Finish a drill of {UR_MIN_HITS}+ hits with a UR under 60."), h => steady(h, 60)),
-            (new Achievement("speed-12", "Quick", "Tap 12 times a second in a speed test (a 180 BPM stream)."), h => firstRun(h, r => r.Spec is SpeedTestDrill && r.Summary.TapsPerSecond >= 12)),
-            (new Achievement("speed-15", "Quicker", "Tap 15 times a second in a speed test (225 BPM)."), h => firstRun(h, r => r.Spec is SpeedTestDrill && r.Summary.TapsPerSecond >= 15)),
-            (new Achievement("ladder-220", "Up the ladder", "Clear 220 BPM on a BPM ladder."), h => firstRun(h, r => r.Spec is BpmLadderDrill && r.Summary.TopBpm >= 220)),
+            (new Achievement("deathstream", "The long haul", "Finish a deathstream of a minute or more at 150 BPM or faster, with 90% accuracy."),
+                h => firstRun(h, r => r.Spec is DeathstreamDrill { Seconds: >= 60, StartBpm: >= 150, EndBpm: >= 150 } && r.Summary.Accuracy >= TEMPO_ACCURACY)),
+            (new Achievement("ur-80", "Steady hands", $"Finish a drill of {UR_MIN_HITS}+ hits with a UR under 80, at 90% accuracy."), h => steady(h, 80)),
+            (new Achievement("ur-60", "Metronomic", $"Finish a drill of {UR_MIN_HITS}+ hits with a UR under 60, at 90% accuracy."), h => steady(h, 60)),
+            (new Achievement("speed-12", "Quick", "Tap 12 times a second over a speed test of 10 s or 100 taps (a 180 BPM stream)."), h => speed(h, 12)),
+            (new Achievement("speed-15", "Quicker", "Tap 15 times a second over a speed test of 10 s or 100 taps (225 BPM)."), h => speed(h, 15)),
+
+            // A ladder stopped after clearing 220 still cleared it.
+            (new Achievement("ladder-220", "Up the ladder", "Clear 220 BPM on a BPM ladder."),
+                h => h.Runs.Where(r => r.Spec is BpmLadderDrill && r.Summary.TopBpm >= 220).Select(r => (DateTimeOffset?)r.At).Min()),
             (new Achievement("streak-7", "A week straight", "Practise seven days in a row."), h => streak(h, 7)),
             (new Achievement("streak-30", "A month straight", "Practise thirty days in a row."), h => streak(h, 30)),
             (new Achievement("runs-100", "Hundred", "Finish 100 drills."), h => nth(h, 100)),
@@ -68,7 +73,12 @@ namespace Offbeat.Core.Progress
             return all.Select(a => a.EarnedAt(history) is DateTimeOffset at ? new Earned(a.Achievement, at) : null).OfType<Earned>().ToList();
         }
 
-        private static IEnumerable<AchievementRun> finished(AchievementHistory h) => h.Runs.Where(r => r.Summary.Completed);
+        /// <summary>Runs finished, and actually played: a chart left to run out untouched still "finishes".</summary>
+        private static IEnumerable<AchievementRun> finished(AchievementHistory h) =>
+            h.Runs.Where(r => r.Summary.Completed && (r.Spec is SpeedTestDrill ? r.Summary.Taps > 0 : r.Summary.Great + r.Summary.Ok + r.Summary.Meh > 0));
+
+        private static DateTimeOffset? speed(AchievementHistory h, double tapsPerSecond) =>
+            firstRun(h, r => r.Spec is SpeedTestDrill { Seconds: >= 10 } or SpeedTestDrill { Taps: >= 100 } && r.Summary.TapsPerSecond >= tapsPerSecond);
 
         private static DateTimeOffset? firstRun(AchievementHistory h, Func<AchievementRun, bool> earns) =>
             finished(h).Where(earns).Select(r => (DateTimeOffset?)r.At).Min();
@@ -77,7 +87,8 @@ namespace Offbeat.Core.Progress
             firstRun(h, r => r.Spec is StreamDrill s && s.Bpm >= bpm && s.Notes >= 64 && r.Summary.Accuracy >= TEMPO_ACCURACY);
 
         private static DateTimeOffset? steady(AchievementHistory h, double ur) =>
-            firstRun(h, r => r.Spec is not SpeedTestDrill && r.Summary.Great + r.Summary.Ok + r.Summary.Meh >= UR_MIN_HITS && r.Summary.UnstableRate < ur);
+            firstRun(h, r => r.Spec is not SpeedTestDrill && r.Summary.Great + r.Summary.Ok + r.Summary.Meh >= UR_MIN_HITS && r.Summary.UnstableRate < ur
+                             && r.Summary.Accuracy >= TEMPO_ACCURACY);
 
         private static DateTimeOffset? nth(AchievementHistory h, int count)
         {
@@ -85,7 +96,7 @@ namespace Offbeat.Core.Progress
             return times.Count >= count ? times[count - 1] : null;
         }
 
-        /// <summary>The end of the day a run of <paramref name="days"/> days in a row was first reached.</summary>
+        /// <summary>The day a run of <paramref name="days"/> days in a row was first reached (midday there, in the history's zone).</summary>
         private static DateTimeOffset? streak(AchievementHistory h, int days)
         {
             int run = 0;
@@ -95,7 +106,10 @@ namespace Offbeat.Core.Progress
                 run = previous is DateOnly p && p.AddDays(1) == day ? run + 1 : 1;
                 previous = day;
                 if (run >= days)
-                    return new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+                {
+                    var noon = day.ToDateTime(new TimeOnly(12, 0));
+                    return new DateTimeOffset(noon, (h.Zone ?? TimeZoneInfo.Utc).GetUtcOffset(noon));
+                }
             }
 
             return null;
