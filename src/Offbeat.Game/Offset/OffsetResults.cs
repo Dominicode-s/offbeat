@@ -61,7 +61,7 @@ namespace Offbeat.Game.Offset
             int stable = RecommendedFor(OsuClient.Stable);
             int lazer = RecommendedFor(OsuClient.Lazer);
 
-            Notes = notes(analysis, diagnostic, IsReliable).ToList();
+            Notes = notes(analysis, diagnostic, IsReliable, session.Bpm <= OffsetTestSession.MinBpmFor(session.Mode)).ToList();
 
             var headline = new Stat(
                 diagnostic ? $"{modeName(session.Mode)} timing (a diagnostic)" : recommend ? "Set your osu! offset to" : "No reliable offset from this test",
@@ -122,7 +122,7 @@ namespace Offbeat.Game.Offset
             };
         }
 
-        private static IEnumerable<string> notes(OffsetAnalysis analysis, bool diagnostic, bool reliable)
+        private static IEnumerable<string> notes(OffsetAnalysis analysis, bool diagnostic, bool reliable, bool slowestTempo)
         {
             if (diagnostic)
             {
@@ -141,16 +141,21 @@ namespace Offbeat.Game.Offset
                 yield return "Your taps were so far from the beat that the delay can't be told apart from a whole beat. "
                              + "Try a slower tempo.";
             }
+            else if (!reliable && slowestTempo)
+            {
+                yield return "Your taps were further from the clicks than osu!'s offset can make up for (about 285 ms). Wireless (Bluetooth) "
+                             + "headphones can add this much; wired headphones or speakers will give a much smaller delay.";
+            }
             else if (!reliable)
             {
                 yield return "Your taps were so far from the clicks that the delay can't be told apart from a whole beat. Wireless (Bluetooth) "
-                             + "headphones often add this much: run the test again at 60 BPM, which can measure up to 300 ms. "
+                             + "headphones often add this much: run the test again at 60 BPM, which can measure up to about 285 ms. "
                              + "Wired headphones or speakers will give a much smaller delay.";
             }
             else if (Math.Abs(analysis.Stats.MeanNanos) >= large_offset_ms * 1e6)
             {
                 yield return "That's an unusually large offset. Wireless (Bluetooth) headphones often add this much delay; "
-                             + "wired headphones or speakers will give a much smaller one. Drills draw their notes this much later, "
+                             + "wired headphones or speakers will give a much smaller one. Drills judge and draw their notes at it, "
                              + "so they line up with what you hear.";
             }
 

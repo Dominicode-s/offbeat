@@ -40,21 +40,6 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
-        public void TestLaneIsDrawnAtTheMeasuredOffset()
-        {
-            const long ms = 1_000_000;
-            var judgedAt = DrillSettings.DEFAULT with { OffsetNanos = 220 * ms };
-            var notJudgedAt = DrillSettings.DEFAULT with { OffsetNanos = 0, DisplayOffsetNanos = 220 * ms };
-
-            // Chart time already runs 220 ms behind the sound card when judged at the offset; the lane follows it.
-            Assert.That(DrillPlayer.LaneTime(1000 * ms, judgedAt), Is.EqualTo(1000 * ms));
-
-            // Judged at the sound card's timing, but the notes are still drawn 220 ms later, as they're heard.
-            Assert.That(DrillPlayer.LaneTime(1000 * ms, notJudgedAt), Is.EqualTo(780 * ms));
-            Assert.That(DrillPlayer.LaneTime(1000 * ms, DrillSettings.DEFAULT), Is.EqualTo(1000 * ms));
-        }
-
-        [Test]
         public void TestLaneAfterAPause()
         {
             DrillLane lane = null!;
@@ -265,13 +250,11 @@ namespace Offbeat.Game.Tests.Visual
             });
             AddUntilStep("loaded", () => screen.IsLoaded);
             AddAssert(used ? "used" : "not used", () => used ? System.Math.Abs(screen.OffsetNanos / 1e6 - meanMs) < 1.5 : screen.OffsetNanos == 0);
-            AddAssert("notes drawn at it too", () => screen.DisplayOffsetNanos == screen.OffsetNanos);
 
             if (used)
             {
-                AddStep("judge without it", () => screen.UseOffset = false);
-                AddAssert("not judged at it", () => screen.OffsetNanos == 0);
-                AddAssert("notes still drawn at it", () => System.Math.Abs(screen.DisplayOffsetNanos / 1e6 - meanMs) < 1.5);
+                AddStep("turn it off", () => screen.UseOffset = false);
+                AddAssert("not used", () => screen.OffsetNanos == 0);
             }
 
             AddStep("clean up", () =>

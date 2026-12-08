@@ -69,9 +69,6 @@ namespace Offbeat.Game.Screens
         /// <summary>The offset drills will be judged at (0 for none).</summary>
         public long OffsetNanos => offsetNanos;
 
-        /// <summary>How much later than the sound card notes will be drawn: the measured offset, even when it isn't judged at.</summary>
-        public long DisplayOffsetNanos => displayOffsetNanos;
-
         /// <summary>Whether drills are judged at the measured offset (for tests).</summary>
         internal bool UseOffset
         {
@@ -90,7 +87,7 @@ namespace Offbeat.Game.Screens
         private DrillEditor editor = null!;
         private Choice<bool> useOffset = null!;
         private FillFlowContainer offsetRow = null!;
-        private long offsetNanos, displayOffsetNanos;
+        private long offsetNanos;
         private readonly osu.Framework.Bindables.Bindable<AudioDeviceIdentity?> output = new osu.Framework.Bindables.Bindable<AudioDeviceIdentity?>();
         private Choice<double> od = null!;
         private SpriteText rankedNote = null!;
@@ -324,8 +321,7 @@ namespace Offbeat.Game.Screens
 
         /// <summary>
         /// The player's measured offset: their latest audio-mode offset test on this profile (its mean hit error). Taken off
-        /// every tap, so drills are judged as osu! would at that offset, and the notes are drawn that much later whether or not
-        /// it's used for judging.
+        /// every tap and the notes are drawn that much later, so drills play as osu! would at that offset.
         /// </summary>
         private void showOffset()
         {
@@ -344,7 +340,7 @@ namespace Offbeat.Game.Screens
             if (latest == null)
             {
                 offsetRow.Hide();
-                offsetNanos = displayOffsetNanos = 0;
+                offsetNanos = 0;
                 offsetNote.Text = "Run the offset test first, and drills will be judged at your offset. Until then the notes reach the line "
                                   + "as the sound card plays each click, which can be well before you hear it on wireless headphones.";
                 return;
@@ -354,7 +350,7 @@ namespace Offbeat.Game.Screens
             if (!OffsetRecommendation.IsReliable(latest.MeanNanos, 60e9 / latest.Bpm))
             {
                 offsetRow.Hide();
-                offsetNanos = displayOffsetNanos = 0;
+                offsetNanos = 0;
                 offsetNote.Text = "Your last offset test didn't give a reliable offset, so drills are judged without one and the notes may run "
                                   + "ahead of what you hear. Run it again; on wireless headphones, at 60 BPM.";
                 return;
@@ -363,21 +359,20 @@ namespace Offbeat.Game.Screens
             if (ProfileStore.NeedsRetest(latest, outputMonitor?.Current.Value))
             {
                 offsetRow.Hide();
-                offsetNanos = displayOffsetNanos = 0;
-                offsetNote.Text = $"Your offset was measured on {latest.Device!.Name}, not the output playing now, so drills are judged without it. "
-                                  + "Run the offset test again.";
+                offsetNanos = 0;
+                offsetNote.Text = $"Your offset was measured on {latest.Device!.Name}, not the output playing now, so drills are judged without it "
+                                  + "and the notes may run ahead of what you hear. Run the offset test again on this output.";
                 return;
             }
 
             offsetRow.Show();
-            displayOffsetNanos = (long)Math.Round(latest.MeanNanos);
-            offsetNanos = useOffset.Current ? displayOffsetNanos : 0;
+            offsetNanos = useOffset.Current ? (long)Math.Round(latest.MeanNanos) : 0;
             string ms = Math.Abs(latest.MeanNanos / 1e6).ToString("0.0", CultureInfo.InvariantCulture);
             string late = latest.MeanNanos >= 0 ? "late" : "early";
             offsetNote.Text = useOffset.Current
                 ? $"Judged at your offset (you tap {ms} ms {late} by the sound card), as osu! would with it set."
                 : $"Judged against the sound card's own timing, ignoring your offset (you tap {ms} ms {late}). "
-                  + "The notes are still drawn at your offset, so they line up with what you hear.";
+                  + "The notes are drawn at that timing too, so on wireless headphones they'll reach the line before you hear the click.";
         }
 
         private void start() => tryStart();
@@ -395,7 +390,7 @@ namespace Offbeat.Game.Screens
 
             // A ranked drill keeps its seed (everyone plays the same notes); anything else gets a fresh one.
             var spec = rankedSpec ?? editor.Spec with { Seed = (ulong)Random.Shared.NextInt64() };
-            var player = new DrillPlayer(spec, new DrillSettings(od.Current, metronome.Current, hitSounds.Current, currentKeys(), offsetNanos, displayOffsetNanos))
+            var player = new DrillPlayer(spec, new DrillSettings(od.Current, metronome.Current, hitSounds.Current, currentKeys(), offsetNanos))
             {
                 Ghost = ghostFor(spec, od.Current),
             };

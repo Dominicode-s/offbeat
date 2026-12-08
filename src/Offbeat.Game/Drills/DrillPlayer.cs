@@ -19,13 +19,11 @@ namespace Offbeat.Game.Drills
     /// <param name="Metronome">Clicks on every beat (the count-in always clicks).</param>
     /// <param name="HitSounds">A sound on every tap.</param>
     /// <param name="Keys">The tapping keys.</param>
-    /// <param name="OffsetNanos">The player's audio offset to judge with (their offset test's mean hit error); 0 for none.</param>
-    /// <param name="DisplayOffsetNanos">
-    /// How much later than the sound card the notes are drawn: the player's measured offset whenever there's a usable one,
-    /// even if they're not judged at it, so the notes reach the line as the click is heard (wireless audio adds 150–300 ms).
-    /// Null for the same as <paramref name="OffsetNanos"/>.
+    /// <param name="OffsetNanos">
+    /// The player's audio offset (their offset test's mean hit error); 0 for none. Notes are both drawn and judged this much
+    /// behind the sound card, so they reach the line as the click is heard, as in osu! with that offset set.
     /// </param>
-    public sealed record DrillSettings(double OverallDifficulty, bool Metronome, bool HitSounds, DrillKeys Keys, long OffsetNanos = 0, long? DisplayOffsetNanos = null)
+    public sealed record DrillSettings(double OverallDifficulty, bool Metronome, bool HitSounds, DrillKeys Keys, long OffsetNanos = 0)
     {
         public static readonly DrillSettings DEFAULT = new DrillSettings(8, true, true, DrillKeys.DEFAULT);
     }
@@ -280,19 +278,12 @@ namespace Offbeat.Game.Drills
             if ((!Settings.Metronome || DrillRun.Ramps(Spec) || now > chart.DurationNanos) && now > -beatNanos / 2)
                 metronome!.BeatVolume = 0;
 
-            lane.Show(chart, judge, LaneTime(now, Settings));
+            lane.Show(chart, judge, now);
             showStats(judge.Snapshot(now), now);
 
             if (judge.IsComplete || now > chart.DurationNanos + windows.MehNanos + finish_grace_ms * 1e6)
                 finishSet();
         }
-
-        /// <summary>
-        /// The chart time the lane is drawn at, for chart time <paramref name="judgedNow"/>: at the display offset rather than the
-        /// judging one, so notes reach the line as the click is heard even when the player isn't judged at their offset.
-        /// </summary>
-        internal static long LaneTime(long judgedNow, DrillSettings settings) =>
-            judgedNow + settings.OffsetNanos - (settings.DisplayOffsetNanos ?? settings.OffsetNanos);
 
         private void updateSpeedTest(long now)
         {

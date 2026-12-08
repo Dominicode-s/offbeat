@@ -113,6 +113,8 @@ namespace Offbeat.Core.Tests.Scoring
             const double ms = 1e6;
             double beat = 60e9 / OffsetTestSession.AUDIO_MIN_BPM;
             Assert.That(OffsetRecommendation.IsReliable(250 * ms, beat), Is.True, "a typical Bluetooth delay");
+            Assert.That(OffsetRecommendation.IsReliable(284 * ms, beat), Is.True);
+            Assert.That(OffsetRecommendation.IsReliable(286 * ms, beat), Is.False, "beyond osu!'s 300 ms limit after the platform offset");
             Assert.That(OffsetRecommendation.IsReliable(250 * ms, 60e9 / OffsetTestSession.AUDIO_MAX_BPM), Is.False);
         }
 

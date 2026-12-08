@@ -38,7 +38,7 @@ namespace Offbeat.Game.Drills
                 Logger.Error(e, "Couldn't read the profile's keys and offset.");
             }
 
-            return new DrillSettings(DEFAULT_OD, Metronome: true, HitSounds: true, keys, offset, DisplayOffsetNanos: offset);
+            return new DrillSettings(DEFAULT_OD, Metronome: true, HitSounds: true, keys, offset);
         }
     }
 }

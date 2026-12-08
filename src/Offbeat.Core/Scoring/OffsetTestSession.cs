@@ -43,7 +43,8 @@ namespace Offbeat.Core.Scoring
 
         /// <summary>
         /// Audio mode's slowest tempo. An offset is trusted up to 30% of a beat (<see cref="OffsetRecommendation.IsReliable"/>):
-        /// at 60 BPM that's 300 ms, osu!'s own offset limit, enough for wireless headphones.
+        /// at 60 BPM that's 300 ms, so the limit becomes the one osu! itself allows (a delay of about 285 ms, after the platform
+        /// offset), enough for most wireless headphones.
         /// </summary>
         public const double AUDIO_MIN_BPM = 60;
         public const double MAX_BPM = 200;

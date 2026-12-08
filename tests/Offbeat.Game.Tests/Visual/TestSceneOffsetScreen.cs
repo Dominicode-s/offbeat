@@ -88,6 +88,23 @@ namespace Offbeat.Game.Tests.Visual
         }
 
         [Test]
+        public void TestStartTestRejectsVisualBelowItsSlowestTempo()
+        {
+            AddAssert("throws", () =>
+            {
+                try
+                {
+                    screen.StartTest(OffsetTestMode.Visual, 60);
+                    return false;
+                }
+                catch (System.ArgumentOutOfRangeException)
+                {
+                    return true;
+                }
+            });
+        }
+
+        [Test]
         public void TestShowResultsHidesSetup()
         {
             AddStep("show a finished test", () =>
