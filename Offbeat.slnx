@@ -1,10 +1,12 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Offbeat.Core/Offbeat.Core.csproj" />
     <Project Path="src/Offbeat.Desktop/Offbeat.Desktop.csproj" />
     <Project Path="src/Offbeat.Game/Offbeat.Game.csproj" />
     <Project Path="src/Offbeat.Resources/Offbeat.Resources.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Offbeat.Core.Tests/Offbeat.Core.Tests.csproj" />
     <Project Path="tests/Offbeat.Game.Tests/Offbeat.Game.Tests.csproj" />
   </Folder>
 </Solution>

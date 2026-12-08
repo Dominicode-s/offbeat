@@ -32,10 +32,12 @@ dotnet publish src/Offbeat.Desktop -c Release -r win-x64 -o dist
 
 | Path | What |
 |---|---|
+| `src/Offbeat.Core` | Pure logic shared with the server: clock, scoring, drill generation |
 | `src/Offbeat.Game` | The game: screens, UI, drills |
 | `src/Offbeat.Desktop` | Windows entry point and platform code |
 | `src/Offbeat.Resources` | Embedded fonts, sounds and textures |
-| `tests/Offbeat.Game.Tests` | Visual and NUnit tests |
+| `tests/Offbeat.Core.Tests` | Unit tests for Core |
+| `tests/Offbeat.Game.Tests` | Visual tests |
 
 ## License
 
