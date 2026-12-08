@@ -77,8 +77,10 @@ namespace Offbeat.Core.Tests.Scoring
             Assert.That(early.Progress, Is.InRange(0.01, 0.99));
         }
 
-        [TestCase(OffsetTestMode.Audio, 89)]
+        [TestCase(OffsetTestMode.Audio, 59)]
         [TestCase(OffsetTestMode.Audio, 121)]
+        [TestCase(OffsetTestMode.Visual, 89)]
+        [TestCase(OffsetTestMode.Combined, 89)]
         [TestCase(OffsetTestMode.Visual, 201)]
         [TestCase(OffsetTestMode.Combined, 201)]
         [TestCase(OffsetTestMode.Audio, double.NaN)]
@@ -94,6 +96,24 @@ namespace Offbeat.Core.Tests.Scoring
         {
             Assert.That(OffsetTestSession.MaxBpmFor(mode), Is.EqualTo(bpm));
             Assert.DoesNotThrow(() => _ = new OffsetTestSession(mode, bpm));
+        }
+
+        [TestCase(OffsetTestMode.Audio, 60)]
+        [TestCase(OffsetTestMode.Visual, 90)]
+        [TestCase(OffsetTestMode.Combined, 90)]
+        public void TestSlowestTempoAllowed(OffsetTestMode mode, double bpm)
+        {
+            Assert.That(OffsetTestSession.MinBpmFor(mode), Is.EqualTo(bpm));
+            Assert.DoesNotThrow(() => _ = new OffsetTestSession(mode, bpm));
+        }
+
+        [Test]
+        public void TestWirelessDelayIsUsableAtTheSlowestAudioTempo()
+        {
+            const double ms = 1e6;
+            double beat = 60e9 / OffsetTestSession.AUDIO_MIN_BPM;
+            Assert.That(OffsetRecommendation.IsReliable(250 * ms, beat), Is.True, "a typical Bluetooth delay");
+            Assert.That(OffsetRecommendation.IsReliable(250 * ms, 60e9 / OffsetTestSession.AUDIO_MAX_BPM), Is.False);
         }
 
         [Test]

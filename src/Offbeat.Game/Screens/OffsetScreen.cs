@@ -213,7 +213,7 @@ namespace Offbeat.Game.Screens
             mode.Changed += m =>
             {
                 modeDescription.Text = describe(m);
-                changeTempo(0); // Audio mode has a lower top tempo
+                changeTempo(0); // Audio mode has its own tempo range
             };
             modeDescription.Text = describe(mode.Current);
             showTempo();
@@ -232,7 +232,7 @@ namespace Offbeat.Game.Screens
         /// <exception cref="ArgumentOutOfRangeException">The tempo isn't allowed in that mode.</exception>
         public void StartTest(OffsetTestMode testMode, double testBpm)
         {
-            if (!(testBpm >= OffsetTestSession.MIN_BPM && testBpm <= OffsetTestSession.MaxBpmFor(testMode)))
+            if (!(testBpm >= OffsetTestSession.MinBpmFor(testMode) && testBpm <= OffsetTestSession.MaxBpmFor(testMode)))
                 throw new ArgumentOutOfRangeException(nameof(testBpm), testBpm, $"Not an allowed tempo in {testMode} mode.");
 
             mode.Current = testMode;
@@ -423,7 +423,7 @@ namespace Offbeat.Game.Screens
 
         private void changeTempo(double delta)
         {
-            bpm = Math.Clamp(bpm + delta, OffsetTestSession.MIN_BPM, OffsetTestSession.MaxBpmFor(mode.Current));
+            bpm = Math.Clamp(bpm + delta, OffsetTestSession.MinBpmFor(mode.Current), OffsetTestSession.MaxBpmFor(mode.Current));
             showTempo();
         }
 
@@ -431,7 +431,7 @@ namespace Offbeat.Game.Screens
 
         private static string describe(OffsetTestMode m) => m switch
         {
-            OffsetTestMode.Audio => "Clicks only. How you play osu!, so this is the value to use. Up to 120 BPM.",
+            OffsetTestMode.Audio => "Clicks only. How you play osu!, so this is the value to use. 60 to 120 BPM; use 60 with wireless headphones.",
             OffsetTestMode.Visual => "A silent approach circle. Shows how your display's latency shifts your timing.",
             _ => "Clicks and the approach circle together, like gameplay.",
         };

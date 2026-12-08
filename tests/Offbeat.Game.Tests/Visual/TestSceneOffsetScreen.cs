@@ -55,7 +55,9 @@ namespace Offbeat.Game.Tests.Visual
             AddStep("back to audio", () => click("Audio"));
             AddAssert("brought down to 120", () => text().Contains("| 120 BPM |"));
             AddRepeatStep("slower", () => click("−"), 15);
-            AddAssert("90 BPM at least", () => text().Contains("| 90 BPM |"));
+            AddAssert("audio: 60 BPM at least, for wireless headphones", () => text().Contains("| 60 BPM |"));
+            AddStep("choose visual", () => click("Visual"));
+            AddAssert("visual: brought up to 90", () => text().Contains("| 90 BPM |"));
         }
 
         [Test]

@@ -144,12 +144,14 @@ namespace Offbeat.Game.Offset
             else if (!reliable)
             {
                 yield return "Your taps were so far from the clicks that the delay can't be told apart from a whole beat. Wireless (Bluetooth) "
-                             + "headphones often add this much; wired headphones or speakers will give a usable result. A slower tempo also helps.";
+                             + "headphones often add this much: run the test again at 60 BPM, which can measure up to 300 ms. "
+                             + "Wired headphones or speakers will give a much smaller delay.";
             }
             else if (Math.Abs(analysis.Stats.MeanNanos) >= large_offset_ms * 1e6)
             {
                 yield return "That's an unusually large offset. Wireless (Bluetooth) headphones often add this much delay; "
-                             + "wired headphones or speakers will give a much smaller one.";
+                             + "wired headphones or speakers will give a much smaller one. Drills draw their notes this much later, "
+                             + "so they line up with what you hear.";
             }
 
             if (!diagnostic && reliable)

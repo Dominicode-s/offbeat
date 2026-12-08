@@ -28,9 +28,9 @@ namespace Offbeat.Core.Scoring
 
         public OffsetTestSession(OffsetTestMode mode, double bpm, OffsetTestRules? rules = null)
         {
-            double max = MaxBpmFor(mode);
-            if (!double.IsFinite(bpm) || bpm < MIN_BPM || bpm > max)
-                throw new ArgumentOutOfRangeException(nameof(bpm), bpm, $"Tempo must be between {MIN_BPM} and {max} BPM in {mode} mode.");
+            double min = MinBpmFor(mode), max = MaxBpmFor(mode);
+            if (!double.IsFinite(bpm) || bpm < min || bpm > max)
+                throw new ArgumentOutOfRangeException(nameof(bpm), bpm, $"Tempo must be between {min} and {max} BPM in {mode} mode.");
 
             Rules = rules ?? OffsetTestRules.DEFAULT;
             Rules.Validate();
@@ -40,6 +40,12 @@ namespace Offbeat.Core.Scoring
         }
 
         public const double MIN_BPM = 90;
+
+        /// <summary>
+        /// Audio mode's slowest tempo. An offset is trusted up to 30% of a beat (<see cref="OffsetRecommendation.IsReliable"/>):
+        /// at 60 BPM that's 300 ms, osu!'s own offset limit, enough for wireless headphones.
+        /// </summary>
+        public const double AUDIO_MIN_BPM = 60;
         public const double MAX_BPM = 200;
 
         /// <summary>
@@ -51,6 +57,9 @@ namespace Offbeat.Core.Scoring
 
         /// <summary>The fastest tempo allowed in <paramref name="mode"/>.</summary>
         public static double MaxBpmFor(OffsetTestMode mode) => mode == OffsetTestMode.Audio ? AUDIO_MAX_BPM : MAX_BPM;
+
+        /// <summary>The slowest tempo allowed in <paramref name="mode"/>.</summary>
+        public static double MinBpmFor(OffsetTestMode mode) => mode == OffsetTestMode.Audio ? AUDIO_MIN_BPM : MIN_BPM;
         public const double DEFAULT_BPM = 120;
 
         public OffsetTestMode Mode { get; }
