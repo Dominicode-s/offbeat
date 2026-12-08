@@ -92,6 +92,7 @@ namespace Offbeat.Game
             shell.AddDestination("Progress", () => new ProgressScreen());
             shell.AddDestination("Leaderboards", () => new LeaderboardsScreen());
             shell.AddDestination("Account", () => new AccountScreen());
+            shell.AddDestination("Hardware", () => new HardwareScreen());
             shell.AddDestination("Timing", () => new TimingScreen());
         }
 
