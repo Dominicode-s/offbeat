@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Offbeat.Core.Drills;
 using Offbeat.Core.Scoring;
 using Offbeat.Game.Audio;
@@ -72,7 +74,10 @@ namespace Offbeat.Game.Screens
         public Online.RankedDrillInfo? Ranked { get; private set; }
 
         private DrillSpec? rankedSpec;
-        private Choice<bool> metronome = null!, hitSounds = null!;
+        private Choice<bool> metronome = null!, hitSounds = null!, raceBest = null!;
+        private SpriteText ghostNote = null!;
+        private (Ghost Ghost, Online.RankedDrillInfo Drill)? boardGhost;
+        private CancellationTokenSource? fetchingGhost;
         private SpriteText keys = null!, message = null!, offsetNote = null!;
 
         /// <summary>The results of the last drill, while shown.</summary>
@@ -111,8 +116,10 @@ namespace Offbeat.Game.Screens
                                     labelled("Metronome", metronome = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
                                     labelled("Hit sounds", hitSounds = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
                                     offsetRow = labelled("Your offset", useOffset = new Choice<bool>(new[] { (true, "Use it"), (false, "Off") }, true)),
+                                    labelled("Race your best", raceBest = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, false)),
                                 },
                             },
+                            ghostNote = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                             offsetNote = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                             keys = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                             new OffbeatButton("Start", start, primary: true),
@@ -158,7 +165,12 @@ namespace Offbeat.Game.Screens
             base.LoadComplete();
 
             if (submissions?.TakePlayRequest() is Online.RankedDrillInfo request)
+            {
+                var ghost = submissions.TakeGhostRequest();
                 PlayRanked(request);
+                if (ghost is var (runId, player) && Ranked == request)
+                    RaceRun(request, runId, player);
+            }
         }
 
         /// <summary>Sets up a ranked drill exactly as the leaderboard has it.</summary>
@@ -188,8 +200,80 @@ namespace Offbeat.Game.Screens
                               + "Change anything and it becomes a practice run.";
         }
 
+        /// <summary>Whether to race your best run of the drill.</summary>
+        public bool RaceBest
+        {
+            get => raceBest.Current;
+            set => raceBest.Current = value;
+        }
+
+        /// <summary>The ghost the next run will race, if any (for tests).</summary>
+        public Ghost? NextGhost => ghostFor(rankedSpec ?? editor.Spec, od.Current);
+
+        /// <summary>Fetches a leaderboard run of the ranked drill to race.</summary>
+        public void RaceRun(Online.RankedDrillInfo drill, long runId, string player)
+        {
+            if (submissions == null)
+                return;
+
+            fetchingGhost?.Cancel();
+            fetchingGhost = new CancellationTokenSource();
+            var token = fetchingGhost.Token;
+            ghostNote.Text = $"Fetching {player}'s run…";
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var run = await submissions.FetchGhostAsync(drill, runId, token).ConfigureAwait(false);
+                    Schedule(() =>
+                    {
+                        if (token.IsCancellationRequested || Ranked != drill)
+                            return;
+                        boardGhost = (new Ghost(run, player), drill);
+                        ghostNote.Text = $"Racing {player}'s run from the leaderboard.";
+                    });
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                }
+                catch (Exception e) when (e is Online.OnlineException or FormatException or ArgumentException)
+                {
+                    Schedule(() =>
+                    {
+                        if (!token.IsCancellationRequested)
+                            ghostNote.Text = $"Couldn't get {player}'s run: {e.Message}";
+                    });
+                }
+            }, CancellationToken.None);
+        }
+
+        /// <summary>
+        /// What to race: a leaderboard run fetched for this ranked drill, else your best at this drill and OD if chosen.
+        /// </summary>
+        private Ghost? ghostFor(DrillSpec spec, double overallDifficulty)
+        {
+            if (boardGhost is var (ghost, drill) && Ranked == drill)
+                return ghost;
+            if (!raceBest.Current || runs == null)
+                return null;
+
+            try
+            {
+                return runs.PersonalBest(spec, overallDifficulty) is StoredRun best && runs.Load(best.Id) is DrillRun run ? new Ghost(run, "your best") : null;
+            }
+            catch (Exception e) when (e is FormatException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+            {
+                Logger.Error(e, "Couldn't load the best run to race.");
+                return null;
+            }
+        }
+
         private void clearRanked()
         {
+            fetchingGhost?.Cancel();
+            boardGhost = null;
+            ghostNote.Text = string.Empty;
             Ranked = null;
             rankedSpec = null;
             rankedNote.Text = string.Empty;
@@ -273,7 +357,10 @@ namespace Offbeat.Game.Screens
 
             // A ranked drill keeps its seed (everyone plays the same notes); anything else gets a fresh one.
             var spec = rankedSpec ?? editor.Spec with { Seed = (ulong)Random.Shared.NextInt64() };
-            var player = new DrillPlayer(spec, new DrillSettings(od.Current, metronome.Current, hitSounds.Current, currentKeys(), offsetNanos));
+            var player = new DrillPlayer(spec, new DrillSettings(od.Current, metronome.Current, hitSounds.Current, currentKeys(), offsetNanos))
+            {
+                Ghost = ghostFor(spec, od.Current),
+            };
             playing.Child = player;
 
             string? problem = player.Start();
@@ -487,6 +574,8 @@ namespace Offbeat.Game.Screens
 
         public override bool OnExiting(ScreenExitEvent e)
         {
+            fetchingGhost?.Cancel();
+
             // Stop straight away: taps mustn't keep scoring on a screen that's leaving.
             if (Player is { Run: null })
                 Player.Stop();

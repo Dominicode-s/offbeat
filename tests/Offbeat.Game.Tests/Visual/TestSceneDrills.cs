@@ -128,6 +128,99 @@ namespace Offbeat.Game.Tests.Visual
             });
         }
 
+        [Test]
+        public void TestGhostReadoutDuringASpeedTest()
+        {
+            DrillPlayer player = null!;
+            var queue = new System.Collections.Generic.List<TimedInputEvent>();
+            var spec = new SpeedTestDrill { Taps = 20 };
+
+            AddStep("race a run of 20 taps a second", () =>
+            {
+                var chart = spec.Generate();
+                var taps = Enumerable.Range(0, 20).Select(i => new DrillTap(i * 50_000_000L, (TapKey)(i % 2)));
+                var best = new DrillRun(spec, 8, new[] { new DrillSetRun(0, chart, DrillJudge.Replay(chart, new HitWindows(8), taps)) }, true);
+                var pump = new TimedInputPump(new ListSource(queue));
+
+                Child = new TestDependencies((typeof(TimedInputPump), pump), (typeof(MetronomeHost), new MetronomeHost()))
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Children = new Drawable[] { pump, player = new DrillPlayer(spec, DrillSettings.DEFAULT with { HitSounds = false }) { Ghost = new Ghost(best, "your best") } },
+                };
+            });
+            AddUntilStep("started", () => player.IsLoaded && player.Start() == null);
+            AddStep("tap twice", () =>
+            {
+                long now = Core.Timing.Clock.Now;
+                lock (queue)
+                {
+                    queue.Add(new TimedInputEvent(now, 1, InputKind.KeyDown, 0x5A, 0x2C));
+                    queue.Add(new TimedInputEvent(now + 1, 1, InputKind.KeyUp, 0x5A, 0x2C));
+                    queue.Add(new TimedInputEvent(now + 2, 1, InputKind.KeyDown, 0x58, 0x2D));
+                }
+            });
+            AddUntilStep("race shown", () => player.GhostReadout?.Contains("taps · you", System.StringComparison.Ordinal) == true);
+            AddStep("stop", () => player.Stop());
+        }
+
+        private sealed class ListSource : ITimedInputSource
+        {
+            private readonly System.Collections.Generic.List<TimedInputEvent> queue;
+
+            public ListSource(System.Collections.Generic.List<TimedInputEvent> queue)
+            {
+                this.queue = queue;
+            }
+
+            public void Drain(System.Collections.Generic.List<TimedInputEvent> into)
+            {
+                lock (queue)
+                {
+                    into.AddRange(queue);
+                    queue.Clear();
+                }
+            }
+
+            public TimedInputStats Stats => default;
+        }
+
+        [Test]
+        public void TestRacingYourBest()
+        {
+            DrillsScreen screen = null!;
+            TempDatabase temp = null!;
+            var spec = new StreamDrill { Bpm = 120, Notes = 32 };
+
+            AddStep("a best run", () =>
+            {
+                temp = new TempDatabase();
+                var runs = new RunStore(temp.Database);
+                runs.Save(RunStoreTest.Played(spec with { Seed = 9 }, errorMs: 20), null);
+                runs.Save(RunStoreTest.Played(spec with { Seed = 8 }, errorMs: 5), null); // the best
+
+                Child = new TestDependencies(
+                    (typeof(TimedInputPump), new TimedInputPump(NullTimedInputSource.INSTANCE)),
+                    (typeof(MetronomeHost), new MetronomeHost()),
+                    (typeof(RunStore), runs))
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = new ScreenStack(screen = new DrillsScreen()) { RelativeSizeAxes = Axes.Both },
+                };
+            });
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddStep("set up that drill", () => screen.Editor.Load(spec));
+            AddAssert("off by default", () => screen.NextGhost == null);
+            AddStep("race your best", () => screen.RaceBest = true);
+            AddAssert("the best run", () => screen.NextGhost is { Label: "your best" } g && g.Run.Spec.Seed == 8);
+            AddStep("another drill", () => screen.Editor.Load(spec with { Bpm = 130 }));
+            AddAssert("no best to race", () => screen.NextGhost == null);
+            AddStep("clean up", () =>
+            {
+                Child = new osu.Framework.Graphics.Containers.Container();
+                temp.Dispose();
+            });
+        }
+
         [TestCase(20, "{a}", true)] // reliable, on the same output: used
         [TestCase(200, "{a}", false)] // nearly half a beat at 120 BPM: not reliable
         [TestCase(20, "{b}", false)] // measured on another output

@@ -95,6 +95,18 @@ namespace Offbeat.Game.Tests.Online
                     LastBoardQuery = request.RequestUri.Query;
                     return json(HttpStatusCode.OK, BOARD.Replace("\"drillId\":3", "\"drillId\":" + board["/v1/leaderboards/".Length..], StringComparison.Ordinal));
 
+                case var runLog when runLog.StartsWith("/v1/runs/", StringComparison.Ordinal) && runLog.EndsWith("/log", StringComparison.Ordinal):
+                {
+                    var chart = RANKED.Generate();
+                    var played = new Offbeat.Core.Drills.DrillRun(RANKED, 8, new[]
+                    {
+                        new Offbeat.Core.Drills.DrillSetRun(0, chart, Offbeat.Core.Drills.DrillJudge.Replay(chart, new Offbeat.Core.Drills.HitWindows(8),
+                            System.Linq.Enumerable.Select(chart.Notes, n => new Offbeat.Core.Drills.DrillTap(n.TimeNanos, (Offbeat.Core.Drills.TapKey)(n.Index % 2))))),
+                    }, true);
+                    string runId = runLog["/v1/runs/".Length..^"/log".Length];
+                    return json(HttpStatusCode.OK, $$"""{"runId":{{runId}},"drillId":3,"player":"second","overallDifficulty":8,"completed":true,"log":"{{Convert.ToBase64String(Offbeat.Core.Drills.DrillLog.Write(played))}}"}""");
+                }
+
                 case "/v1/challenges/current":
                     return json(HttpStatusCode.OK, "{\"drill\":{\"id\":5,\"title\":\"Weekly challenge\",\"spec\":" + Offbeat.Core.Drills.DrillJson.Serialize(CHALLENGE)
                                                    + ",\"overallDifficulty\":8},\"startsAt\":\"2026-12-07T00:00:00Z\",\"endsAt\":\"" + ChallengeEnds.ToString("O") + "\"}");

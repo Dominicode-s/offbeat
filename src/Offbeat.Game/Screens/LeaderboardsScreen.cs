@@ -342,6 +342,13 @@ namespace Offbeat.Game.Screens
                 },
             };
 
+            if (!header)
+            {
+                long runId = entry!.RunId;
+                string player = entry.Player.Username;
+                cells.Add(new OffbeatButton("Race", () => Race(runId, player)) { Y = -8 });
+            }
+
             if (!header && account.State.Value == AccountState.SignedIn && !mine)
             {
                 long id = entry!.Player.Id;
@@ -408,6 +415,16 @@ namespace Offbeat.Game.Screens
                     Schedule(() => status.Text = e.Message);
                 }
             });
+        }
+
+        /// <summary>Plays the drill with a leaderboard run as a ghost to race.</summary>
+        public void Race(long runId, string player)
+        {
+            if (Drill == null)
+                return;
+
+            submissions.RequestPlay(Drill, (runId, player));
+            shell?.NavigateTo("Drills");
         }
 
         private void playDrill()

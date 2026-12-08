@@ -123,6 +123,24 @@ namespace Offbeat.Server.Tests
         private static async Task<Board> get(HttpClient client, string url) => (await client.GetFromJsonAsync<Board>(url))!;
 
         [Test]
+        public async Task TestRunLogsForGhosts()
+        {
+            await using var world = await World.CreateAsync();
+            long a = await world.PlayerAsync("a"), banned = await world.PlayerAsync("banned", banned: true);
+            long shown = await world.RunAsync(a, world.StreamDrill, accuracy: 0.97);
+            long flagged = await world.RunAsync(a, world.StreamDrill, status: "flagged");
+            long stopped = await world.RunAsync(a, world.StreamDrill, completed: false);
+            long theirs = await world.RunAsync(banned, world.StreamDrill);
+
+            using var client = world.Server.CreateClient();
+            var log = await client.GetFromJsonAsync<Offbeat.Server.Runs.RunLog>($"/v1/runs/{shown}/log");
+            Assert.That(log, Is.EqualTo(new Offbeat.Server.Runs.RunLog(shown, world.StreamDrill, "a", 8, true, "AA==")));
+
+            foreach (long hidden in new[] { flagged, stopped, theirs, 999_999 })
+                Assert.That((await client.GetAsync($"/v1/runs/{hidden}/log")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), $"run {hidden}");
+        }
+
+        [Test]
         public async Task TestBestRunPerPlayerInOrder()
         {
             await using var world = await World.CreateAsync();

@@ -55,6 +55,7 @@ namespace Offbeat.Server.Runs
         public static void Map(IEndpointRouteBuilder app)
         {
             app.MapGet("/v1/drills/ranked", ranked).RequireRateLimiting(RateLimits.READS);
+            app.MapGet("/v1/runs/{runId:long}/log", log).RequireRateLimiting(RateLimits.READS);
             app.MapPost("/v1/runs", submit).RequireRateLimiting(RateLimits.RUNS).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2 * MAX_LOG_BYTES));
         }
 
@@ -81,6 +82,25 @@ namespace Offbeat.Server.Runs
             }
 
             return Results.Ok(drills);
+        }
+
+        /// <summary>
+        /// A run that's on a leaderboard (finished, shown, its player not banned): its taps, to race. A copy submitted by
+        /// another account is caught by the duplicate-log check.
+        /// </summary>
+        private static async Task<IResult> log(long runId, NpgsqlDataSource database, CancellationToken cancellation)
+        {
+            await using var command = database.CreateCommand("""
+                SELECT r.drill_id, u.username, r.od, r.completed, r.log FROM runs r JOIN users u ON u.id = r.user_id
+                WHERE r.id = $1 AND r.status = 'ok' AND r.completed AND NOT u.banned
+                """);
+            command.Parameters.Add(new NpgsqlParameter { Value = runId });
+            await using var reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellation).ConfigureAwait(false))
+                return Results.Problem("That run isn't on a leaderboard.", statusCode: StatusCodes.Status404NotFound);
+
+            return Results.Ok(new RunLog(runId, reader.GetInt64(0), reader.GetString(1), reader.GetDouble(2), reader.GetBoolean(3),
+                Convert.ToBase64String(reader.GetFieldValue<byte[]>(4))));
         }
 
         private static async Task<IResult> submit(RunSubmission submission, HttpContext context, NpgsqlDataSource database, IOptions<ServerOptions> options,
@@ -222,11 +242,15 @@ namespace Offbeat.Server.Runs
     /// <summary>The run was already submitted, as this one.</summary>
     public sealed record DuplicateRun(long RunId, string Detail);
 
+    /// <summary>A leaderboard run's tap log, for racing it as a ghost.</summary>
+    public sealed record RunLog(long RunId, long DrillId, string Player, double OverallDifficulty, bool Completed, string Log);
+
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
     [JsonSerializable(typeof(DuplicateRun))]
     [JsonSerializable(typeof(List<RankedDrill>))]
     [JsonSerializable(typeof(RunSubmission))]
     [JsonSerializable(typeof(RunResult))]
+    [JsonSerializable(typeof(RunLog))]
     [JsonSerializable(typeof(List<string>))]
     internal sealed partial class RunJsonContext : JsonSerializerContext
     {

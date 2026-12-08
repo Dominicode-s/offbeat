@@ -64,6 +64,7 @@ namespace Offbeat.Game.Drills
         private DrillLane lane = null!;
         private HitErrorBar errorBar = null!;
         private Stat combo = null!, accuracy = null!, unstableRate = null!, tapRate = null!;
+        private Stat? ghostStat;
         private SpriteText status = null!;
 
         public DrillPlayer(DrillSpec spec, DrillSettings settings)
@@ -82,6 +83,12 @@ namespace Offbeat.Game.Drills
         public DrillJudge? Judge => judge;
 
         public bool IsSpeedTest => Spec is SpeedTestDrill;
+
+        /// <summary>A run to race: where it stood at the same moment is shown alongside.</summary>
+        public Ghost? Ghost { get; init; }
+
+        /// <summary>How the race stands, as shown (for tests).</summary>
+        public string? GhostReadout => ghostStat?.Value;
 
         /// <summary>The finished run, once it's over.</summary>
         public DrillRun? Run { get; private set; }
@@ -116,6 +123,7 @@ namespace Offbeat.Game.Drills
                             tapRate = new Stat("Taps per second", OffbeatFont.TITLE),
                         },
                     },
+                    Ghost == null ? Empty() : ghostStat = new Stat($"Racing {Ghost.Label}"),
                     lane = new DrillLane { Alpha = IsSpeedTest ? 0 : 1 },
                     errorBar = new HitErrorBar(windows) { Anchor = Anchor.TopCentre, Origin = Anchor.TopCentre, Alpha = IsSpeedTest ? 0 : 1 },
                     status = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
@@ -281,6 +289,7 @@ namespace Offbeat.Game.Drills
             double rate = recentRate(now);
 
             combo.Value = taps.ToString(CultureInfo.InvariantCulture);
+            showGhost(Ghost?.At(0, chart.TimeLimitNanos is long cap ? Math.Min(now, cap) : now), taps, 0);
             accuracy.Value = seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s";
             unstableRate.Value = (seconds > 0 ? taps / seconds * 15 : 0).ToString("0", CultureInfo.InvariantCulture);
             tapRate.Value = rate.ToString("0.0", CultureInfo.InvariantCulture);
@@ -295,6 +304,36 @@ namespace Offbeat.Game.Drills
             accuracy.Value = (stats.Accuracy * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%";
             unstableRate.Value = stats.Great + stats.Ok + stats.Meh >= 2 ? stats.UnstableRate.ToString("0", CultureInfo.InvariantCulture) : "–";
             tapRate.Value = recentRate(now).ToString("0.0", CultureInfo.InvariantCulture);
+            showGhost(Ghost?.At(set, now), stats.Taps, stats.Accuracy);
+        }
+
+        /// <summary>
+        /// The race: by taps for a speed test, by accuracy otherwise (the ghost judged up to the same moment, so its misses
+        /// show as the notes pass, like the player's).
+        /// </summary>
+        private void showGhost(DrillStats? ghost, int taps, double accuracy)
+        {
+            if (ghostStat == null)
+                return;
+
+            if (ghost is not DrillStats g)
+            {
+                ghostStat.Value = "It didn't get this far";
+                return;
+            }
+
+            if (IsSpeedTest)
+            {
+                int ahead = taps - g.Taps;
+                ghostStat.Value = $"{g.Taps.ToString(CultureInfo.InvariantCulture)} taps · you {ahead.ToString("+0;−0;±0", CultureInfo.InvariantCulture)}";
+            }
+            else
+            {
+                double ahead = (accuracy - g.Accuracy) * 100;
+                ghostStat.Value = $"{(g.Accuracy * 100).ToString("0.00", CultureInfo.InvariantCulture)}% · you {ahead.ToString("+0.00;−0.00;±0.00", CultureInfo.InvariantCulture)}%";
+            }
+
+            ghostStat.Highlighted = IsSpeedTest ? taps > g.Taps : accuracy > g.Accuracy;
         }
 
         /// <summary>Taps in the last second.</summary>
