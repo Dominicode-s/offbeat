@@ -109,6 +109,7 @@ namespace Offbeat.Game.Tests.Store
             plans.RecordSession(saved.Key, 0, 1, 1);
             Assert.That(plans.TempoAdjustment(saved.Key), Is.Zero, "off unless chosen");
 
+            System.Threading.Thread.Sleep(2); // a later millisecond than that session
             plans.SetOverloads(saved.Key, true);
             Assert.That(plans.TempoAdjustment(saved.Key), Is.Zero, "sessions from before it was on don't count");
 

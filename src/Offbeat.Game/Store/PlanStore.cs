@@ -182,7 +182,7 @@ namespace Offbeat.Game.Store
 
         /// <summary>The tempo change for the plan's next session: 0 unless it adjusts as you go, from sessions since it was turned on.</summary>
         public int TempoAdjustment(string key) => overloadingSince(key) is DateTimeOffset since
-            ? Overload.Adjustment(Done(key).Where(d => d.CompletedAt >= since).Select(d => (d.TargetsMet, d.Targets)))
+            ? Overload.Adjustment(Done(key).Where(d => d.CompletedAt > since).Select(d => (d.TargetsMet, d.Targets)))
             : 0;
 
         private DateTimeOffset? overloadingSince(string key) =>

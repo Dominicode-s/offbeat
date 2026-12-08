@@ -186,7 +186,7 @@ namespace Offbeat.Game.Screens
             details.Add(actions);
 
             bool canOverload = plans != null && CanAdjustTempo(plan);
-            if (plans != null && canOverload)
+            if (canOverload && plans != null)
             {
                 var overload = new Choice<bool>(new[] { (false, "Off"), (true, "On") }, plans.Overloads(entry.Key));
                 overload.Changed += on =>
