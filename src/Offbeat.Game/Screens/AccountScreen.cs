@@ -22,6 +22,12 @@ namespace Offbeat.Game.Screens
         private readonly Bindable<AccountState> state = new Bindable<AccountState>();
         private readonly Bindable<string> message = new Bindable<string>(string.Empty);
 
+        [Resolved(CanBeNull = true)]
+        private Presence.RichPresence? presence { get; set; }
+
+        /// <summary>The Discord choice, shown when Discord can be told (for tests).</summary>
+        public Choice<bool>? Discord { get; private set; }
+
         private OffbeatTextBox server = null!;
         private SpriteText status = null!, messageText = null!, serverMessage = null!;
         private OffbeatButton signIn = null!, cancel = null!, signOut = null!;
@@ -85,6 +91,7 @@ namespace Offbeat.Game.Screens
                         },
                     },
                     messageText = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
+                    discordSettings(),
                 },
             };
 
@@ -95,6 +102,34 @@ namespace Offbeat.Game.Screens
             message.BindTo(account.Message);
             state.BindValueChanged(_ => show(), true);
             message.BindValueChanged(m => messageText.Text = m.NewValue, true);
+        }
+
+        private Drawable discordSettings()
+        {
+            if (presence?.Sink == null)
+                return Empty();
+
+            Discord = new Choice<bool>(new[] { (false, "Off"), (true, "On") }, presence.Enabled);
+            Discord.Changed += on => presence.Enabled = on;
+
+            return new FillFlowContainer
+            {
+                AutoSizeAxes = Axes.Both,
+                Direction = FillDirection.Vertical,
+                Spacing = new osuTK.Vector2(0, 8),
+                Margin = new MarginPadding { Top = 20 },
+                Children = new Drawable[]
+                {
+                    new SpriteText { Text = "Show what you're training on Discord", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                    Discord,
+                    new SpriteText
+                    {
+                        Text = "On your Discord profile, while Discord is running: \"Training: Stream · 200 BPM\" and for how long.",
+                        Font = OffbeatFont.Sans(OffbeatFont.BODY),
+                        Colour = OffbeatColours.MUTED,
+                    },
+                },
+            };
         }
 
         private void saveServer()

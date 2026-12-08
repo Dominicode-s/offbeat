@@ -38,6 +38,9 @@ namespace Offbeat.Game.Screens
         private OffbeatShell? shell { get; set; }
 
         [Resolved(CanBeNull = true)]
+        private Presence.RichPresence? presence { get; set; }
+
+        [Resolved(CanBeNull = true)]
         private RunStore? runs { get; set; }
 
         [Resolved(CanBeNull = true)]
@@ -382,6 +385,7 @@ namespace Offbeat.Game.Screens
 
             Player = player;
             player.Finished += showSummary;
+            presence?.Training(spec.Describe(), Ranked != null ? "Ranked" : null);
             shell?.InputLocked = true;
 
             setup.FadeOut(TRANSITION_MS);
@@ -393,6 +397,7 @@ namespace Offbeat.Game.Screens
 
         private void showSummary(DrillRun run)
         {
+            presence?.Stopped();
             Scheduler.AddDelayed(() =>
             {
                 if (Player?.Run == run)

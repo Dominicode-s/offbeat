@@ -34,6 +34,11 @@ namespace Offbeat.Game
         public Reminders.ITray? Tray { get; init; }
 
         private Reminders.ReminderService reminders = null!;
+
+        /// <summary>Discord, from the desktop host when it's set up with an application id.</summary>
+        public Presence.IPresenceSink? PresenceSink { get; init; }
+
+        private Presence.RichPresence presence = null!;
         private bool quitting;
 
         private Online.Account account = null!;
@@ -58,6 +63,7 @@ namespace Offbeat.Game
             dependencies.Cache(account = new Online.Account(Credentials));
             dependencies.Cache(submissions);
             dependencies.Cache(reminders = new Reminders.ReminderService(Tray));
+            dependencies.Cache(presence = new Presence.RichPresence(PresenceSink));
             return dependencies;
         }
 
@@ -84,7 +90,8 @@ namespace Offbeat.Game
             // The input pump and metronome host first: children update in order, so this frame's input events are
             // delivered before any screen's Update runs.
             reminders.InUse = () => host.IsActive.Value || shell.InputLocked;
-            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, reminders, shell = new OffbeatShell() };
+            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, reminders, presence, shell = new OffbeatShell() };
+            presence.Shell = shell;
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());
             shell.AddDestination("Drills", () => new DrillsScreen());

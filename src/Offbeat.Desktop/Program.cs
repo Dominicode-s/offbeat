@@ -12,6 +12,13 @@ namespace Offbeat.Desktop
 {
     public static class Program
     {
+        /// <summary>
+        /// The Discord application Rich Presence shows as ("Playing Offbeat"). Public, not a secret: set it to the id of the
+        /// application made at discord.com/developers. Until it's set (here or in OFFBEAT_DISCORD_APPLICATION_ID) Discord
+        /// isn't offered.
+        /// </summary>
+        public const string? DISCORD_APPLICATION_ID = null;
+
         /// <param name="args">
         /// For testing: <c>--screen=NAME</c> opens that rail destination first (e.g. <c>--screen=timing</c>); <c>--portable</c> keeps
         /// all data (the database, logs) next to the executable instead of in the user's app data.
@@ -51,10 +58,13 @@ namespace Offbeat.Desktop
 
             using RawInputListener? listener = startInput();
             using Tray.TrayIcon? tray = startTray();
+            string? discordId = Environment.GetEnvironmentVariable("OFFBEAT_DISCORD_APPLICATION_ID") ?? DISCORD_APPLICATION_ID;
+            using var discord = OperatingSystem.IsWindows() && discordId is { Length: > 0 } ? new Presence.DiscordPresence(discordId) : null;
             using OffbeatGame game = new OffbeatGame(listener ?? (ITimedInputSource)NullTimedInputSource.INSTANCE)
             {
                 Credentials = OperatingSystem.IsWindows() ? new Online.WindowsCredentialStore() : new Offbeat.Game.Online.MemoryCredentialStore(),
                 Tray = tray,
+                PresenceSink = discord,
                 InitialScreen = Array.Find(args, a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase))?["--screen=".Length..],
             };
             var showWait = showSignal == null ? null : ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => game.ShowWindow(), null, Timeout.Infinite, executeOnlyOnce: false);
