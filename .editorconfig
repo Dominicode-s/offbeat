@@ -152,7 +152,7 @@ csharp_style_expression_bodied_local_functions = true:silent
 dotnet_style_object_initializer = true:warning
 dotnet_style_collection_initializer = true:warning
 dotnet_style_prefer_inferred_anonymous_type_member_names = true:warning
-dotnet_style_prefer_auto_properties = true:warning
+dotnet_style_prefer_auto_properties = false
 dotnet_style_prefer_conditional_expression_over_assignment = true:silent
 dotnet_style_prefer_conditional_expression_over_return = true:silent
 dotnet_style_prefer_compound_assignment = true:warning
@@ -203,3 +203,7 @@ dotnet_diagnostic.IDE0069.severity = none
 [*.cs]
 # The project follows osu-framework naming (UPPER_CASE public constants), which CA1707 rejects.
 dotnet_diagnostic.CA1707.severity = none
+
+[*.cs]
+# Explicit backing fields are clearer than C# 14 'field' auto-properties when the getter computes something.
+dotnet_diagnostic.IDE0032.severity = none
