@@ -63,9 +63,9 @@ namespace Offbeat.Desktop
 
             var installer = Environment.ProcessPath is string exe ? new Updates.ZipInstaller(exe, args) : null;
 
-            // The files the update that started this one moved aside, now the old version's gone.
-            if (afterUpdate != null)
-                installer?.CleanUp();
+            // The files the last update moved aside (and only those), now the old version's gone. Every start, so a restart
+            // by hand after an update still tidies up.
+            installer?.CleanUp();
 
             using RawInputListener? listener = startInput();
             using Tray.TrayIcon? tray = startTray();
