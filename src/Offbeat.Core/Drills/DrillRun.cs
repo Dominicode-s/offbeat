@@ -14,7 +14,11 @@ namespace Offbeat.Core.Drills
     /// <param name="OverallDifficulty">The OD it was judged at.</param>
     /// <param name="Sets">The charts played, in order.</param>
     /// <param name="Completed">False if the player stopped it early.</param>
-    public sealed record DrillRun(DrillSpec Spec, double OverallDifficulty, IReadOnlyList<DrillSetRun> Sets, bool Completed)
+    /// <param name="OffsetNanos">
+    /// The player's audio offset taken off every tap before judging (their measured hit error), so drills are judged as
+    /// osu! would at their offset. The log already has it applied; it's kept to show what was used.
+    /// </param>
+    public sealed record DrillRun(DrillSpec Spec, double OverallDifficulty, IReadOnlyList<DrillSetRun> Sets, bool Completed, long OffsetNanos = 0)
     {
         /// <summary>Whether the ladder carries on after a set: its UR stayed under the limit and at most a tenth of its notes were missed.</summary>
         /// <remarks>The miss limit stops a ladder climbing on the low UR of the few notes hit by someone who's stopped tapping.</remarks>

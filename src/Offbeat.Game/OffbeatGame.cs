@@ -57,6 +57,7 @@ namespace Offbeat.Game
             dependencies.Cache(database);
             dependencies.Cache(new ProfileStore(database));
             dependencies.Cache(new RunStore(database));
+            dependencies.Cache(new PresetStore(database));
 
             // SDL's relative mouse mode registers its own Raw Input mouse handler, which would take the
             // process's mouse registration away from the precise input listener. Offbeat never needs

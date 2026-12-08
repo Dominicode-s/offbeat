@@ -82,11 +82,8 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("describes the stream", () => text(screen).Contains("Stream · 180 BPM · 128 notes · alternate"));
             AddAssert("explains the keys", () => text(screen).Contains("Tap with Z X or the mouse buttons."));
 
-            for (int i = 0; i < 9; i++)
-            {
-                int index = i;
-                AddAssert($"drill {index} refused", () => screen.StartDrill(index)?.Contains("Precise input") == true);
-            }
+            foreach (var type in DrillCatalogue.TYPES)
+                AddAssert($"{type.Name} refused", () => screen.StartDrill(type.Default)?.Contains("Precise input") == true);
 
             AddAssert("still on setup", () => screen.Player == null && text(screen).Contains("| Start |"));
         }
@@ -124,6 +121,41 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("a best in its day", () => screen.Results!.IsPersonalBest);
             AddStep("open the newer", () => screen.ShowStored(runs.Recent(2)[0]));
             AddAssert("not a best: the older one was better", () => !screen.Results!.IsPersonalBest);
+            AddStep("clean up", () =>
+            {
+                Child = new osu.Framework.Graphics.Containers.Container();
+                temp.Dispose();
+            });
+        }
+
+        [TestCase(20, "{a}", true)] // reliable, on the same output: used
+        [TestCase(200, "{a}", false)] // nearly half a beat at 120 BPM: not reliable
+        [TestCase(20, "{b}", false)] // measured on another output
+        public void TestOffsetIsOnlyUsedWhenItApplies(double meanMs, string outputId, bool used)
+        {
+            DrillsScreen screen = null!;
+            TempDatabase temp = null!;
+
+            AddStep("show drills after an offset test", () =>
+            {
+                temp = new TempDatabase();
+                var profiles = new ProfileStore(temp.Database);
+                profiles.Save(profiles.Current(), TempDatabase.Finished(Core.Scoring.OffsetTestMode.Audio, meanMs), new AudioDeviceIdentity("{a}", "Headphones"));
+                var monitor = new AudioOutputMonitor(poll: false);
+                monitor.Current.Value = new AudioDeviceIdentity(outputId, outputId == "{a}" ? "Headphones" : "Speakers");
+
+                Child = new TestDependencies(
+                    (typeof(TimedInputPump), new TimedInputPump(NullTimedInputSource.INSTANCE)),
+                    (typeof(MetronomeHost), new MetronomeHost()),
+                    (typeof(ProfileStore), profiles),
+                    (typeof(AudioOutputMonitor), monitor))
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Children = new Drawable[] { monitor, new ScreenStack(screen = new DrillsScreen()) { RelativeSizeAxes = Axes.Both } },
+                };
+            });
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddAssert(used ? "used" : "not used", () => used ? System.Math.Abs(screen.OffsetNanos / 1e6 - meanMs) < 1.5 : screen.OffsetNanos == 0);
             AddStep("clean up", () =>
             {
                 Child = new osu.Framework.Graphics.Containers.Container();

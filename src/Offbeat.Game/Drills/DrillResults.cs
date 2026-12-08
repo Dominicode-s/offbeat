@@ -244,6 +244,12 @@ namespace Offbeat.Game.Drills
                     yield return $"{balance}, mean {signedMs(primary.MeanErrorMs)}; {other}, mean {signedMs(secondary.MeanErrorMs)}.";
             }
 
+            if (run.OffsetNanos != 0)
+            {
+                string ms = Math.Abs(run.OffsetNanos / 1e6).ToString("0.0", invariant);
+                yield return $"Judged at your offset (you tap {ms} ms {(run.OffsetNanos > 0 ? "late" : "early")} by the sound card).";
+            }
+
             if (chatter > 0)
             {
                 yield return chatter == 1

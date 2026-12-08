@@ -80,6 +80,18 @@ namespace Offbeat.Game.Store
             CREATE INDEX drill_runs_by_drill ON drill_runs (drill_key, od, created_at);
             CREATE INDEX drill_runs_by_time ON drill_runs (created_at);
             """,
+
+            // 4: saved drill settings, and the offset each run was played with.
+            """
+            CREATE TABLE drill_presets (
+                id         INTEGER PRIMARY KEY,
+                name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                spec       TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            ) STRICT;
+
+            ALTER TABLE drill_runs ADD COLUMN offset_ns INTEGER NOT NULL DEFAULT 0;
+            """,
         };
     }
 }

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Offbeat.Core.Drills;
+using Offbeat.Core.Scoring;
+using Offbeat.Game.Audio;
 using Offbeat.Game.Drills;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Shell;
@@ -16,26 +18,13 @@ using osu.Framework.Screens;
 namespace Offbeat.Game.Screens
 {
     /// <summary>
-    /// Pick a drill and play it. A short list of ready-made drills for now; the full library with configuration and
-    /// presets comes later.
+    /// The drill library: choose a drill and its settings (or a preset), play it, see the results, and look back at recent
+    /// runs.
     /// </summary>
     public partial class DrillsScreen : OffbeatScreen
     {
         /// <summary>After a drill, clicks stay blocked this long so a mouse-button tap can't press a button.</summary>
         private const double unlock_delay_ms = 1000;
-
-        private static readonly (string Name, Func<ulong, DrillSpec> Make)[] drills =
-        {
-            ("Stream", seed => new StreamDrill { Seed = seed, Bpm = 180, Notes = 128 }),
-            ("Burst", seed => new BurstDrill { Seed = seed, Bpm = 200, BurstSize = 5, GapQuarters = 3, Bursts = 32 }),
-            ("Deathstream", seed => new DeathstreamDrill { Seed = seed, StartBpm = 170, EndBpm = 190, Seconds = 60 }),
-            ("Speed", seed => new SpeedTestDrill { Seed = seed, Seconds = 10 }),
-            ("Single-tap", seed => new SingleTapDrill { Seed = seed, Bpm = 160, Snap = SingleTapSnap.Half, Notes = 128 }),
-            ("Alternate", seed => new AlternateCheckDrill { Seed = seed, Bpm = 160, Notes = 128 }),
-            ("Rhythm", seed => new RhythmDrill { Seed = seed, Bpm = 150, Beats = 64 }),
-            ("Gallop", seed => new GallopDrill { Seed = seed, Bpm = 180, Pattern = GallopPattern.Gallop, Beats = 64 }),
-            ("Ladder", seed => new BpmLadderDrill { Seed = seed, StartBpm = 150, StepBpm = 10, NotesPerSet = 64, MaxSets = 10 }),
-        };
 
         public override string Title => "Drills";
 
@@ -48,6 +37,12 @@ namespace Offbeat.Game.Screens
         [Resolved(CanBeNull = true)]
         private RunStore? runs { get; set; }
 
+        [Resolved(CanBeNull = true)]
+        private AudioOutputMonitor? outputMonitor { get; set; }
+
+        /// <summary>The offset drills will be judged at (0 for none).</summary>
+        public long OffsetNanos => offsetNanos;
+
         private const int recent_count = 5;
         private FillFlowContainer recent = null!;
 
@@ -56,11 +51,14 @@ namespace Offbeat.Game.Screens
 
         private FillFlowContainer setup = null!;
         private Container playing = null!, summary = null!;
-        private Choice<int> drill = null!;
+        private DrillEditor editor = null!;
+        private Choice<bool> useOffset = null!;
+        private FillFlowContainer offsetRow = null!;
+        private long offsetNanos;
+        private readonly osu.Framework.Bindables.Bindable<AudioDeviceIdentity?> output = new osu.Framework.Bindables.Bindable<AudioDeviceIdentity?>();
         private Choice<double> od = null!;
         private Choice<bool> metronome = null!, hitSounds = null!;
-        private SpriteText description = null!, keys = null!, message = null!;
-        private DrillSpec spec = null!;
+        private SpriteText keys = null!, message = null!, offsetNote = null!;
 
         /// <summary>The results of the last drill, while shown.</summary>
         public DrillResults? Results { get; private set; }
@@ -71,10 +69,6 @@ namespace Offbeat.Game.Screens
         [BackgroundDependencyLoader]
         private void load()
         {
-            var choices = new (int, string)[drills.Length];
-            for (int i = 0; i < drills.Length; i++)
-                choices[i] = (i, drills[i].Name);
-
             Body.Child = new Container
             {
                 RelativeSizeAxes = Axes.X,
@@ -89,17 +83,7 @@ namespace Offbeat.Game.Screens
                         Spacing = new osuTK.Vector2(0, 32),
                         Children = new Drawable[]
                         {
-                            labelled("Drill", new FillFlowContainer
-                            {
-                                AutoSizeAxes = Axes.Both,
-                                Direction = FillDirection.Vertical,
-                                Spacing = new osuTK.Vector2(0, 8),
-                                Children = new Drawable[]
-                                {
-                                    drill = new Choice<int>(choices, 0),
-                                    description = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
-                                },
-                            }),
+                            editor = new DrillEditor(),
                             labelled("Overall difficulty (OD)", od = new Choice<double>(new[] { (5.0, "5"), (6.0, "6"), (7.0, "7"), (8.0, "8"), (9.0, "9"), (10.0, "10") }, 8)),
                             new FillFlowContainer
                             {
@@ -110,8 +94,10 @@ namespace Offbeat.Game.Screens
                                 {
                                     labelled("Metronome", metronome = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
                                     labelled("Hit sounds", hitSounds = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
+                                    offsetRow = labelled("Your offset", useOffset = new Choice<bool>(new[] { (true, "Use it"), (false, "Off") }, true)),
                                 },
                             },
+                            offsetNote = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                             keys = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                             new OffbeatButton("Start", start, primary: true),
                             message = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
@@ -128,24 +114,78 @@ namespace Offbeat.Game.Screens
                 },
             };
 
-            drill.Changed += _ => describe();
-            describe();
+            showOffset();
+            useOffset.Changed += _ => showOffset();
+            if (outputMonitor != null)
+            {
+                output.BindTo(outputMonitor.Current);
+                output.BindValueChanged(_ => showOffset());
+            }
             keys.Text = $"Tap with {currentKeys().Describe()} or the mouse buttons.";
             showRecent();
         }
 
-        /// <summary>Starts drill <paramref name="index"/> of the list (for tests).</summary>
-        public string? StartDrill(int index)
+        /// <summary>The library (for tests).</summary>
+        public DrillEditor Editor => editor;
+
+        /// <summary>Starts <paramref name="spec"/> (for tests).</summary>
+        public string? StartDrill(DrillSpec spec)
         {
-            drill.Current = index;
-            describe();
+            editor.Load(spec);
             return tryStart();
         }
 
-        private void describe()
+        /// <summary>
+        /// The player's measured offset: their latest audio-mode offset test on this profile (its mean hit error). Taken off
+        /// every tap, so drills are judged as osu! would at that offset.
+        /// </summary>
+        private void showOffset()
         {
-            spec = drills[drill.Current].Make((ulong)Random.Shared.NextInt64());
-            description.Text = spec.Describe();
+            OffsetResult? latest = null;
+
+            try
+            {
+                if (store?.IsAvailable == true)
+                    latest = store.LatestAudioResult(store.Current());
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or ArgumentException)
+            {
+                Logger.Error(e, "Couldn't read the offset.");
+            }
+
+            if (latest == null)
+            {
+                offsetRow.Hide();
+                offsetNanos = 0;
+                offsetNote.Text = "Run the offset test first, and drills will be judged at your offset.";
+                return;
+            }
+
+            // Only an offset the Offset screen would recommend, measured on the output playing now.
+            if (!OffsetRecommendation.IsReliable(latest.MeanNanos, 60e9 / latest.Bpm))
+            {
+                offsetRow.Hide();
+                offsetNanos = 0;
+                offsetNote.Text = "Your last offset test didn't give a reliable offset, so drills are judged without one. Run it again.";
+                return;
+            }
+
+            if (ProfileStore.NeedsRetest(latest, outputMonitor?.Current.Value))
+            {
+                offsetRow.Hide();
+                offsetNanos = 0;
+                offsetNote.Text = $"Your offset was measured on {latest.Device!.Name}, not the output playing now, so drills are judged without it. "
+                                  + "Run the offset test again.";
+                return;
+            }
+
+            offsetRow.Show();
+            offsetNanos = useOffset.Current ? (long)Math.Round(latest.MeanNanos) : 0;
+            string ms = Math.Abs(latest.MeanNanos / 1e6).ToString("0.0", CultureInfo.InvariantCulture);
+            string late = latest.MeanNanos >= 0 ? "late" : "early";
+            offsetNote.Text = useOffset.Current
+                ? $"Judged at your offset (you tap {ms} ms {late} by the sound card), as osu! would with it set."
+                : $"Judged against the sound card's own timing, ignoring your offset (you tap {ms} ms {late}).";
         }
 
         private void start() => tryStart();
@@ -153,7 +193,16 @@ namespace Offbeat.Game.Screens
         private string? tryStart()
         {
             message.Text = string.Empty;
-            var player = new DrillPlayer(spec, new DrillSettings(od.Current, metronome.Current, hitSounds.Current, currentKeys()));
+            if (editor.Problem != null)
+            {
+                message.Text = editor.Problem;
+                if (setup.Alpha < 1)
+                    showSetup();
+                return editor.Problem;
+            }
+
+            var spec = editor.Spec with { Seed = (ulong)Random.Shared.NextInt64() };
+            var player = new DrillPlayer(spec, new DrillSettings(od.Current, metronome.Current, hitSounds.Current, currentKeys(), offsetNanos));
             playing.Child = player;
 
             string? problem = player.Start();
@@ -261,9 +310,7 @@ namespace Offbeat.Game.Screens
                         {
                             new OffbeatButton(fromHistory ? "Play this drill" : "Again", () =>
                             {
-                                selectDrillOf(run.Spec);
-                                spec = run.Spec with { Seed = (ulong)Random.Shared.NextInt64() };
-                                description.Text = spec.Describe();
+                                editor.Load(run.Spec);
                                 tryStart();
                             }, primary: true),
                             new OffbeatButton(fromHistory ? "Back" : "Choose another", showSetup),
@@ -275,16 +322,6 @@ namespace Offbeat.Game.Screens
             playing.FadeOut(TRANSITION_MS);
             summary.FadeIn(TRANSITION_MS);
             Scroll.ScrollToStart(false);
-        }
-
-        /// <summary>Points the drill picker at <paramref name="played"/>'s type, so setup shows what will play.</summary>
-        private void selectDrillOf(DrillSpec played)
-        {
-            for (int i = 0; i < drills.Length; i++)
-            {
-                if (drills[i].Make(0).GetType() == played.GetType())
-                    drill.Current = i;
-            }
         }
 
         private void showSetup()

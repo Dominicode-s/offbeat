@@ -48,5 +48,18 @@ namespace Offbeat.Game.Tests.Drills
             Assert.That(t, Is.EqualTo(1_000), "held at the previous tap, not 700");
             Assert.That(c.TryGetChartTime(6_100, out long raw) && raw == 700, "plain chart time isn't clamped");
         }
+
+        [Test]
+        public void TestOffsetMovesChartTimeBack()
+        {
+            // A player measured 20 ns late is judged as if each tap were 20 ns earlier.
+            var c = new DrillClock((out long o) =>
+            {
+                o = 5_000;
+                return true;
+            }, offsetNanos: 20);
+
+            Assert.That(c.TryGetTapTime(6_000, out long t) && t == 980);
+        }
     }
 }
