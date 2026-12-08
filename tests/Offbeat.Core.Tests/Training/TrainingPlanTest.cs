@@ -63,7 +63,23 @@ namespace Offbeat.Core.Tests.Training
             Assert.Throws<ArgumentException>(() => new TrainingPlan("P", "", new[] { new PlanSession("A", new[] { item with { Sets = 0 } }) }).Validate());
             Assert.Throws<ArgumentException>(() => new TrainingPlan("P", "", new[] { new PlanSession("A", new[] { item with { Drill = new StreamDrill { Bpm = 1000 } } }) }).Validate());
             Assert.Throws<ArgumentException>(() => new TrainingPlan("P", "", new[] { new PlanSession("A", new[] { item with { Target = new PlanTarget(MinAccuracy: 2) } }) }).Validate());
-            Assert.Throws<FormatException>(() => PlanJson.Deserialize("""{"name":"P"}"""));
+            Assert.Throws<FormatException>(() => PlanJson.Deserialize("not json"));
+        }
+
+        // Damaged or hand-written plans: every hole is a FormatException, never a crash.
+        [TestCase("""{"name":"P","description":"","sessions":[]}""")] // no version
+        [TestCase("""{"version":1,"name":"P"}""")]
+        [TestCase("""{"version":1,"name":"P","description":"","sessions":null}""")]
+        [TestCase("""{"version":1,"name":"P","description":"","sessions":[null]}""")]
+        [TestCase("""{"version":1,"name":"P","description":"","sessions":[{"name":"A","items":null}]}""")]
+        [TestCase("""{"version":1,"name":"P","description":"","sessions":[{"name":"A","items":[null]}]}""")]
+        [TestCase("""{"version":1,"name":"P","description":"","sessions":[{"name":"A","items":[{"drill":null,"sets":1,"target":null}]}]}""")]
+        [TestCase("""{"version":1,"name":null,"description":"","sessions":[]}""")]
+        public void TestMalformedJsonIsRefused(string json) => Assert.Throws<FormatException>(() => PlanJson.Deserialize(json));
+
+        [Test]
+        public void TestNotJson()
+        {
             Assert.Throws<FormatException>(() => PlanJson.Deserialize("not json"));
         }
     }

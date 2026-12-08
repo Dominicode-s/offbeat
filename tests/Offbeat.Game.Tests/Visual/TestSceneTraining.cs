@@ -25,6 +25,7 @@ namespace Offbeat.Game.Tests.Visual
         private PlanStore plans = null!;
         private RunStore runs = null!;
         private TrainingScreen screen = null!;
+        private QueueSource input = null!;
 
         [SetUpSteps]
         public void SetUpSteps()
@@ -37,14 +38,15 @@ namespace Offbeat.Game.Tests.Visual
                 plans = new PlanStore(temp.Database);
                 runs = new RunStore(temp.Database);
 
+                var pump = new TimedInputPump(input = new QueueSource());
                 Child = new TestDependencies(
-                    (typeof(TimedInputPump), new TimedInputPump(new QuietSource())),
+                    (typeof(TimedInputPump), pump),
                     (typeof(MetronomeHost), new MetronomeHost()),
                     (typeof(RunStore), runs),
                     (typeof(PlanStore), plans))
                 {
                     RelativeSizeAxes = Axes.Both,
-                    Child = new ScreenStack(screen = new TrainingScreen()) { RelativeSizeAxes = Axes.Both },
+                    Children = new Drawable[] { pump, new ScreenStack(screen = new TrainingScreen()) { RelativeSizeAxes = Axes.Both } },
                 };
             });
             AddUntilStep("loaded", () => screen.IsLoaded);
@@ -71,13 +73,64 @@ namespace Offbeat.Game.Tests.Visual
             AddStep("start", () => screen.StartNext());
             AddUntilStep("playing", () => screen.Runner?.Player?.Judge != null);
             AddStep("stop the drill", () => screen.Runner!.Player!.Stop());
-            AddUntilStep("run kept", () => runs.Recent(5).Count == 1);
-            AddAssert("target not met", () => runnerText().Contains("target not met"));
+            AddUntilStep("stopped run kept", () => runs.Recent(5).Count == 1);
+            AddStep("again", () => runnerButton("Again").TriggerClick());
+            AddUntilStep("playing", () => screen.Runner?.Player?.Judge is { Taps.Count: 0 });
+            AddStep("tap four times", () => input.Tap(4));
+            AddUntilStep("finished run kept", () => runs.Recent(5).Count == 2 && runs.Recent(1)[0].Summary.Completed);
             AddStep("finish the session", () => runnerButton("Finish the session").TriggerClick());
             AddUntilStep("back to the plan", () => screen.Runner == null);
             AddAssert("recorded", () => plans.NextSession(plans.ActiveKey!) == 1);
-            AddAssert("told how it went", () => text().Contains("Session done: 0 of 1 targets met."));
+            AddAssert("told", () => text().Contains("Session done."));
             AddAssert("on to session 2", () => text().Contains("session 2 of 2, Day 2"));
+        }
+
+        [Test]
+        public void TestASessionOfStoppedRunsDoesntCount()
+        {
+            followSpeedPlan();
+            AddStep("start", () => screen.StartNext());
+            AddUntilStep("playing", () => screen.Runner?.Player?.Judge != null);
+            AddStep("stop the drill", () => screen.Runner!.Player!.Stop());
+            AddStep("finish anyway", () => runnerButton("Finish the session").TriggerClick());
+            AddUntilStep("back to the plan", () => screen.Runner == null);
+            AddAssert("not recorded", () => plans.NextSession(plans.ActiveKey!) == 0);
+            AddAssert("told why", () => text().Contains("needs a finished run of every drill"));
+        }
+
+        [Test]
+        public void TestLeavingDuringASessionUnlocksInput()
+        {
+            followSpeedPlan();
+            AddStep("start", () => screen.StartNext());
+            AddUntilStep("playing", () => screen.Runner?.Player?.Judge != null);
+            AddStep("leave", () => screen.Exit());
+            AddAssert("run stopped", () => screen.Runner?.Player?.Run is { Completed: false });
+        }
+
+        [Test]
+        public void TestChangingSessionsRestartsProgress()
+        {
+            followSpeedPlan();
+            AddStep("one session done", () => plans.RecordSession(plans.ActiveKey!, 0, 0, 0));
+            AddStep("rename it", () => screen.OpenEditor(plans.Active));
+            AddUntilStep("editor open", () => screen.Editor?.IsLoaded == true);
+            AddStep("only the name changes", () =>
+            {
+                screen.Editor!.ChildrenOfType<OffbeatTextBox>().First().Text = "Still mine";
+                screen.Editor!.Save();
+            });
+            AddUntilStep("closed", () => screen.Editor == null);
+            AddAssert("progress kept", () => plans.NextSession(plans.ActiveKey!) == 1);
+            AddStep("change it again", () => screen.OpenEditor(plans.Active));
+            AddUntilStep("editor open", () => screen.Editor?.IsLoaded == true);
+            AddStep("add a drill", () =>
+            {
+                screen.Editor!.AddItem(1, null);
+                screen.Editor!.Save();
+            });
+            AddUntilStep("closed", () => screen.Editor == null);
+            AddAssert("started again", () => plans.NextSession(plans.ActiveKey!) == 0);
         }
 
         [Test]
@@ -144,16 +197,38 @@ namespace Offbeat.Game.Tests.Visual
         {
             var plan = new TrainingPlan("Mine", "Speed tests.", new[] { "Day 1", "Day 2" }.Select(name => new PlanSession(name, new[]
             {
-                new PlanItem(new SpeedTestDrill { Taps = 50 }, 1, new PlanTarget(150, null)),
+                new PlanItem(new SpeedTestDrill { Taps = 4 }, 1, null),
             })).ToArray());
             screen.Follow(plans.Save(plan));
         });
 
-        /// <summary>Precise as far as the player's concerned, but with no taps.</summary>
-        private sealed class QuietSource : ITimedInputSource
+        /// <summary>Precise as far as the player's concerned; taps when told to.</summary>
+        private sealed class QueueSource : ITimedInputSource
         {
+            private readonly System.Collections.Generic.List<TimedInputEvent> queue = new System.Collections.Generic.List<TimedInputEvent>();
+            private long time = 1_000_000_000;
+
+            /// <summary>Taps Z and X in turn, 100 ms apart.</summary>
+            public void Tap(int count)
+            {
+                lock (queue)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        (ushort code, ushort scan) = i % 2 == 0 ? ((ushort)0x5A, (ushort)0x2C) : ((ushort)0x58, (ushort)0x2D);
+                        queue.Add(new TimedInputEvent(time += 100_000_000, 0, InputKind.KeyDown, code, scan));
+                        queue.Add(new TimedInputEvent(time + 30_000_000, 0, InputKind.KeyUp, code, scan));
+                    }
+                }
+            }
+
             public void Drain(System.Collections.Generic.List<TimedInputEvent> into)
             {
+                lock (queue)
+                {
+                    into.AddRange(queue);
+                    queue.Clear();
+                }
             }
 
             public TimedInputStats Stats => default;

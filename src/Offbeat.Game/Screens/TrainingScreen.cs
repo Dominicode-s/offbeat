@@ -5,6 +5,7 @@ using Offbeat.Core.Training;
 using Offbeat.Game.Audio;
 using Offbeat.Game.Drills;
 using Offbeat.Game.Graphics;
+using Offbeat.Game.Shell;
 using Offbeat.Game.Store;
 using Offbeat.Game.Training;
 using osu.Framework.Allocation;
@@ -31,6 +32,9 @@ namespace Offbeat.Game.Screens
 
         [Resolved(CanBeNull = true)]
         private AudioOutputMonitor? output { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private OffbeatShell? shell { get; set; }
 
         private FillFlowContainer browse = null!, planList = null!, details = null!;
         private Container running = null!, editing = null!;
@@ -163,7 +167,7 @@ namespace Offbeat.Game.Screens
                 return;
 
             var runner = new SessionRunner(active.Plan.Sessions[index], PlayerSetup.For(profiles, output));
-            runner.Finished += (met, targets, complete) => sessionOver(active, index, met, targets, complete);
+            runner.Finished += (met, targets, complete) => sessionOver(active, index, met, targets, complete, runner.StoppedByPlayer);
             Runner = runner;
             running.Child = runner;
             browse.FadeOut(TRANSITION_MS);
@@ -175,7 +179,7 @@ namespace Offbeat.Game.Screens
         public void OpenEditor(PlanEntry? entry)
         {
             var editor = new PlanEditor(entry?.IsStarter == true ? entry.Plan with { Name = entry.Plan.Name + " (mine)" } : entry?.Plan);
-            editor.Saved += plan => save(plan, entry?.IsStarter == false ? entry.Id : null);
+            editor.Saved += plan => save(plan, entry?.IsStarter == false ? entry : null);
             editor.Cancelled += closeEditor;
             Editor = editor;
             editing.Child = editor;
@@ -184,7 +188,7 @@ namespace Offbeat.Game.Screens
             Scroll.ScrollToStart(false);
         }
 
-        private void save(TrainingPlan plan, long? id)
+        private void save(TrainingPlan plan, PlanEntry? replacing)
         {
             if (plans == null)
             {
@@ -194,7 +198,12 @@ namespace Offbeat.Game.Screens
 
             try
             {
-                var saved = plans.Save(plan, id);
+                var saved = plans.Save(plan, replacing?.Id);
+
+                // Progress is "sessions done so far": once the sessions change it no longer lines up, so start again.
+                if (replacing != null && !replacing.Plan.Sessions.SequenceEqual(plan.Sessions))
+                    plans.Restart(saved.Key);
+
                 closeEditor();
                 refresh();
                 Select(plans.Find(saved.Key) ?? saved);
@@ -217,7 +226,7 @@ namespace Offbeat.Game.Screens
             browse.FadeIn(TRANSITION_MS);
         }
 
-        private void sessionOver(PlanEntry plan, int index, int met, int targets, bool complete)
+        private void sessionOver(PlanEntry plan, int index, int met, int targets, bool complete, bool stopped)
         {
             running.FadeOut(TRANSITION_MS).OnComplete(r => r.Clear());
             Runner = null;
@@ -236,8 +245,9 @@ namespace Offbeat.Game.Screens
             }
 
             refresh();
-            message.Text = !complete
-                ? "Session stopped. It'll be waiting next time."
+            message.Text = stopped ? "Session stopped. It'll be waiting next time."
+                : !complete
+                ? "Session not counted: it needs a finished run of every drill. It'll be waiting next time."
                 : targets == 0 ? "Session done." : $"Session done: {met} of {targets} targets met.";
         }
 
@@ -290,6 +300,7 @@ namespace Offbeat.Game.Screens
         public override bool OnExiting(ScreenExitEvent e)
         {
             Runner?.Player?.Stop();
+            shell?.InputLocked = false;
             return base.OnExiting(e);
         }
     }

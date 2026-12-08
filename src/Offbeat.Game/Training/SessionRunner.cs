@@ -43,18 +43,26 @@ namespace Offbeat.Game.Training
         private OffbeatButton next = null!, again = null!;
         private int item, set;
         private readonly bool[] met;
+        private readonly bool[] finished;
 
-        /// <summary>Raised once, when the session ends: (targets met, targets) and whether every drill was played.</summary>
+        /// <summary>
+        /// Raised once, when the session ends: (targets met, targets) and whether it counts: played to the end, with a
+        /// finished (not stopped) run of every drill.
+        /// </summary>
         public event Action<int, int, bool>? Finished;
 
         /// <summary>The drill being played (for tests).</summary>
         public DrillPlayer? Player { get; private set; }
+
+        /// <summary>Whether the player chose to stop the session (rather than reaching its end).</summary>
+        public bool StoppedByPlayer { get; private set; }
 
         public SessionRunner(PlanSession session, DrillSettings settings)
         {
             this.session = session ?? throw new ArgumentNullException(nameof(session));
             this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
             met = new bool[session.Items.Count];
+            finished = new bool[session.Items.Count];
         }
 
         [BackgroundDependencyLoader]
@@ -92,7 +100,11 @@ namespace Offbeat.Game.Training
                                 {
                                     next = new OffbeatButton("Next", advance, primary: true),
                                     again = new OffbeatButton("Again", () => play()),
-                                    new OffbeatButton("Stop the session", () => end(complete: false)),
+                                    new OffbeatButton("Stop the session", () =>
+                                    {
+                                        StoppedByPlayer = true;
+                                        end(complete: false);
+                                    }),
                                 },
                             },
                         },
@@ -146,6 +158,8 @@ namespace Offbeat.Game.Training
             bool hit = current.Target?.IsMetBy(summary) ?? summary.Completed;
             if (current.Target != null && hit)
                 met[item] = true;
+            if (summary.Completed)
+                finished[item] = true;
 
             stage.Clear();
             showBetween(summary, hit);
@@ -194,7 +208,7 @@ namespace Offbeat.Game.Training
             shell?.InputLocked = false;
 
             int targets = session.Items.Count(i => i.Target != null);
-            Finished?.Invoke(met.Count(m => m), targets, complete);
+            Finished?.Invoke(met.Count(m => m), targets, complete && finished.All(f => f));
         }
 
         private void save(DrillRun run)

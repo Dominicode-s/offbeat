@@ -6,6 +6,10 @@ using Offbeat.Core.Drills;
 namespace Offbeat.Core.Training
 {
     /// <summary>Plans that come with Offbeat.</summary>
+    /// <remarks>
+    /// Players' progress is recorded against a starter plan's name and session numbers: renaming one, or adding or
+    /// removing sessions anywhere but the end, needs a new name.
+    /// </remarks>
     public static class StarterPlans
     {
         public static readonly IReadOnlyList<TrainingPlan> ALL = new[] { streamStamina(), accuracyFundamentals(), speedRamp() };

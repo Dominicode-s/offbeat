@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Offbeat.Core.Drills;
 using Offbeat.Core.Training;
 using Offbeat.Game.Drills;
 using Offbeat.Game.Graphics;
@@ -147,7 +148,8 @@ namespace Offbeat.Game.Training
                 return refusal;
             }
 
-            sessions[selected].Items.Add(new PlanItem(drill.Spec, setCount, target));
+            // A speed test is scored on taps per second, so accuracy and UR targets don't apply.
+            sessions[selected].Items.Add(new PlanItem(drill.Spec, setCount, drill.Spec is SpeedTestDrill ? null : target));
             problem.Text = string.Empty;
             show();
             return null;
@@ -225,7 +227,7 @@ namespace Offbeat.Game.Training
         {
             for (int i = 0; i < sessions.Count; i++)
             {
-                if (sessions[i].Name.StartsWith("Session ", StringComparison.Ordinal))
+                if (System.Text.RegularExpressions.Regex.IsMatch(sessions[i].Name, @"^Session \d+$"))
                     sessions[i] = ($"Session {(i + 1).ToString(CultureInfo.InvariantCulture)}", sessions[i].Items);
             }
         }

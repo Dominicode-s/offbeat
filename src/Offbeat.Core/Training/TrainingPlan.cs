@@ -50,6 +50,7 @@ namespace Offbeat.Core.Training
         public const int MAX_SETS = 20;
 
         /// <summary>The plan format version, for sharing.</summary>
+        [JsonRequired]
         public int Version { get; init; } = CURRENT_VERSION;
 
         public bool Equals(TrainingPlan? other) =>
@@ -67,18 +68,23 @@ namespace Offbeat.Core.Training
                 throw new ArgumentException("A plan needs a name of up to 60 characters.", nameof(Name));
             if ((Description?.Length ?? 0) > 500)
                 throw new ArgumentException("Keep the description to 500 characters.", nameof(Description));
-            if (Sessions.Count is 0 or > MAX_SESSIONS)
+            if (Sessions is null || Sessions.Count is 0 or > MAX_SESSIONS)
                 throw new ArgumentException($"A plan has 1 to {MAX_SESSIONS} sessions.", nameof(Sessions));
 
             foreach (var session in Sessions)
             {
+                // Null checks for plans read from JSON, where anything can be null.
+                if (session is null)
+                    throw new ArgumentException("A session is missing.", nameof(Sessions));
                 if (string.IsNullOrWhiteSpace(session.Name) || session.Name.Length > 60)
                     throw new ArgumentException("Every session needs a name of up to 60 characters.", nameof(Sessions));
-                if (session.Items.Count is 0 or > MAX_ITEMS)
+                if (session.Items is null || session.Items.Count is 0 or > MAX_ITEMS)
                     throw new ArgumentException($"\"{session.Name}\" needs 1 to {MAX_ITEMS} drills.", nameof(Sessions));
 
                 foreach (var item in session.Items)
                 {
+                    if (item?.Drill is null)
+                        throw new ArgumentException($"A drill in \"{session.Name}\" is missing.", nameof(Sessions));
                     item.Drill.Validate();
                     if (item.Sets is < 1 or > MAX_SETS)
                         throw new ArgumentException($"Sets run from 1 to {MAX_SETS}.", nameof(Sessions));
@@ -111,7 +117,7 @@ namespace Offbeat.Core.Training
     }
 
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true,
-        AllowOutOfOrderMetadataProperties = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+        RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true, AllowOutOfOrderMetadataProperties = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
     [JsonSerializable(typeof(TrainingPlan))]
     internal sealed partial class PlanJsonContext : JsonSerializerContext
     {
