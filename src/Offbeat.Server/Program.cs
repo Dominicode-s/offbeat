@@ -15,10 +15,21 @@ namespace Offbeat.Server
 {
     public partial class Program
     {
-        public static async Task Main(string[] args)
+        /// <param name="args">Server settings, or <c>admin …</c> for moderation (see <see cref="Admin.AdminCli.USAGE"/>).</param>
+        public static async Task<int> Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "admin")
+            {
+                // Same configuration as the server, without serving anything.
+                await using var admin = Build(Array.Empty<string>());
+                var database = admin.Services.GetRequiredService<NpgsqlDataSource>();
+                await admin.Services.GetRequiredService<Migrator>().MigrateAsync().ConfigureAwait(false);
+                return await Admin.AdminCli.RunAsync(args[1..], database, Console.Out, "admin:" + Environment.UserName).ConfigureAwait(false);
+            }
+
             var app = Build(args);
             await app.RunAsync().ConfigureAwait(false);
+            return 0;
         }
 
         /// <summary>The configured server, not yet started (tests start it themselves).</summary>
