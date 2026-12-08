@@ -230,7 +230,7 @@ namespace Offbeat.Game.Online
                     if (response.StatusCode == HttpStatusCode.UpgradeRequired)
                         throw new OnlineException("This version of Offbeat is too old to submit runs. Update it.") { Permanent = true };
                     if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge)
-                        throw new OnlineException("The server doesn't take that (any more).") { Permanent = true };
+                        throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "The server doesn't take that (any more).") { Permanent = true };
                     if (response.StatusCode == HttpStatusCode.BadRequest)
                         throw new OnlineException(await problemDetail(response, cancellation).ConfigureAwait(false) ?? "The server didn't accept that.") { Permanent = true };
                     if (!response.IsSuccessStatusCode)

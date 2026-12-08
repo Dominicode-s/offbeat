@@ -39,7 +39,7 @@ namespace Offbeat.Server.Tests
             Assert.That(weeks.Select(w => w.GetType()).Distinct().Count(), Is.GreaterThan(1), "rotates");
             foreach (var week in weeks)
                 Assert.DoesNotThrow(() => week.Generate(), week.Describe());
-            Assert.That(weeks[4].Generate().Notes, Is.Not.EqualTo((weeks[0] with { Seed = weeks[4].Seed + 1 }).Generate().Notes),
+            Assert.That(weeks[4].Generate().Notes, Is.Not.EqualTo((weeks[4] with { Seed = weeks[4].Seed + 1 }).Generate().Notes),
                 "the seed changes the notes");
         }
 
@@ -97,6 +97,16 @@ namespace Offbeat.Server.Tests
             var run = new DrillRun(spec, 8, new[] { new DrillSetRun(0, chart, DrillJudge.Replay(chart, new HitWindows(8), chart.Notes.Select(n => new DrillTap(n.TimeNanos, TapKey.Primary)))) }, true);
             var response = await client.PostAsJsonAsync("/v1/runs", new RunSubmission(lastWeek.Drill.Id, 8, true, "0.0.0", Convert.ToBase64String(DrillLog.Write(run))));
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+
+            // This week's takes them.
+            var current = DrillJson.Deserialize(thisWeek.Drill.Spec.GetRawText());
+            var currentChart = current.Generate();
+            var good = new DrillRun(current, 8, new[]
+            {
+                new DrillSetRun(0, currentChart, DrillJudge.Replay(currentChart, new HitWindows(8), currentChart.Notes.Select((n, i) => new DrillTap(n.TimeNanos + (i % 7 - 3) * 1_700_000 + i * 137, TapKey.Primary)))),
+            }, true);
+            var accepted = await client.PostAsJsonAsync("/v1/runs", new RunSubmission(thisWeek.Drill.Id, 8, true, "0.0.0", Convert.ToBase64String(DrillLog.Write(good))));
+            Assert.That(accepted.StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
             // Its board is still there to look at.
             Assert.That((await client.GetAsync($"/v1/leaderboards/{lastWeek.Drill.Id}")).StatusCode, Is.EqualTo(HttpStatusCode.OK));

@@ -156,9 +156,12 @@ namespace Offbeat.Game.Screens
                 challenge = week;
                 drillList.Clear();
 
-                // This week's challenge first.
+                // This week's challenge first; a past week's (still in a cached list across Monday) left out.
                 if (week != null)
-                    drills = drills.Where(d => d.Id != week.Drill.Id).Prepend(week.Drill).ToList();
+                {
+                    drills = drills.Where(d => d.Id != week.Drill.Id && !d.Title.StartsWith("Weekly challenge", StringComparison.Ordinal))
+                                   .Prepend(week.Drill).ToList();
+                }
 
                 if (drills.Count == 0)
                 {

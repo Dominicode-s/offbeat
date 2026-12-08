@@ -54,7 +54,7 @@ namespace Offbeat.Server.Runs
 
         public static void Map(IEndpointRouteBuilder app)
         {
-            app.MapGet("/v1/drills/ranked", ranked);
+            app.MapGet("/v1/drills/ranked", ranked).RequireRateLimiting(RateLimits.READS);
             app.MapPost("/v1/runs", submit).RequireRateLimiting(RateLimits.RUNS).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2 * MAX_LOG_BYTES));
         }
 
@@ -69,7 +69,7 @@ namespace Offbeat.Server.Runs
 
         private static async Task<IResult> ranked(NpgsqlDataSource database, CancellationToken cancellation)
         {
-            await Challenges.Weekly.EnsureCurrentAsync(database, DateTimeOffset.UtcNow, cancellation).ConfigureAwait(false);
+            await Challenges.Weekly.EnsureCurrentAsync(database, null, cancellation).ConfigureAwait(false);
 
             var drills = new List<RankedDrill>();
             await using var command = database.CreateCommand($"SELECT id, title, spec::text, od FROM drills WHERE {TAKES_RUNS} ORDER BY id");

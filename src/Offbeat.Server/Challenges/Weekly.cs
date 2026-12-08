@@ -52,18 +52,32 @@ namespace Offbeat.Server.Challenges
             return ROTATION[(int)(((week % ROTATION.Length) + ROTATION.Length) % ROTATION.Length)] with { Seed = seed };
         }
 
-        public static void Map(IEndpointRouteBuilder app) => app.MapGet("/v1/challenges/current", current);
+        public static void Map(IEndpointRouteBuilder app) => app.MapGet("/v1/challenges/current", current).RequireRateLimiting(RateLimits.READS);
 
         private static async Task<IResult> current(NpgsqlDataSource database, CancellationToken cancellation) =>
-            Results.Ok(await EnsureCurrentAsync(database, DateTimeOffset.UtcNow, cancellation).ConfigureAwait(false));
+            Results.Ok(await EnsureCurrentAsync(database, null, cancellation).ConfigureAwait(false));
 
         /// <summary>This week's challenge, made now if nobody's asked for it yet (once, however many ask at the same moment).</summary>
-        public static async Task<Challenge> EnsureCurrentAsync(NpgsqlDataSource database, DateTimeOffset now, CancellationToken cancellation)
+        /// <param name="database">The database.</param>
+        /// <param name="now">When "now" is; by default the database's clock, the same one that decides which drills take runs.</param>
+        /// <param name="cancellation">Cancels it.</param>
+        public static async Task<Challenge> EnsureCurrentAsync(NpgsqlDataSource database, DateTimeOffset? now, CancellationToken cancellation)
         {
-            var (week, start) = WeekOf(now);
+            await using var connection = await database.OpenConnectionAsync(cancellation).ConfigureAwait(false);
+
+            if (now == null)
+            {
+                await using var clock = new NpgsqlCommand("SELECT now()", connection);
+                now = (DateTimeOffset)(await clock.ExecuteScalarAsync(cancellation).ConfigureAwait(false))!;
+            }
+
+            var (week, start) = WeekOf(now.Value);
             var end = start.AddDays(7);
 
-            await using var connection = await database.OpenConnectionAsync(cancellation).ConfigureAwait(false);
+            // Almost always it exists already: no lock needed to find it.
+            if (await findAsync(connection, null, start, cancellation).ConfigureAwait(false) is Challenge found)
+                return found;
+
             await using var transaction = await connection.BeginTransactionAsync(cancellation).ConfigureAwait(false);
 
             // One maker at a time ("OBWK").
@@ -102,7 +116,7 @@ namespace Offbeat.Server.Challenges
             return made;
         }
 
-        private static async Task<Challenge?> findAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, DateTimeOffset start, CancellationToken cancellation)
+        private static async Task<Challenge?> findAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, DateTimeOffset start, CancellationToken cancellation)
         {
             await using var command = new NpgsqlCommand("""
                 SELECT d.id, d.title, d.spec::text, d.od, c.starts_at, c.ends_at
