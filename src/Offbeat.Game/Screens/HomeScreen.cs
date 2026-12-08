@@ -1,6 +1,7 @@
 using Offbeat.Game.Audio;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Input;
+using Offbeat.Game.Store;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -17,6 +18,9 @@ namespace Offbeat.Game.Screens
 
         [Resolved]
         private MetronomeHost metronome { get; set; } = null!;
+
+        [Resolved(CanBeNull = true)]
+        private LocalDatabase? database { get; set; }
 
         private Stat inputStat = null!;
         private Stat audioStat = null!;
@@ -47,6 +51,17 @@ namespace Offbeat.Game.Screens
                             inputStat = new Stat("Input"),
                             audioStat = new Stat("Audio clock"),
                         },
+                    },
+                    new TextFlowContainer(t =>
+                    {
+                        t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
+                        t.Colour = OffbeatColours.HIT_50;
+                    })
+                    {
+                        Width = 640,
+                        AutoSizeAxes = Axes.Y,
+                        Text = database?.Problem ?? string.Empty,
+                        Alpha = database?.Problem == null ? 0 : 1,
                     },
                 },
             };

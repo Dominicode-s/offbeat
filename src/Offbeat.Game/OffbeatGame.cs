@@ -4,9 +4,11 @@ using Offbeat.Game.Audio;
 using Offbeat.Game.Input;
 using Offbeat.Game.Screens;
 using Offbeat.Game.Shell;
+using Offbeat.Game.Store;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Input.Handlers.Mouse;
+using osu.Framework.Logging;
 using osu.Framework.Platform;
 
 
@@ -17,6 +19,7 @@ namespace Offbeat.Game
         private readonly TimedInputPump timedInput;
         private readonly MetronomeHost metronome = new MetronomeHost();
         private OffbeatShell shell = null!;
+        private LocalDatabase? database;
         private DependencyContainer dependencies = null!;
 
         public OffbeatGame()
@@ -40,6 +43,13 @@ namespace Offbeat.Game
         [BackgroundDependencyLoader]
         private void load(GameHost host)
         {
+            // In the same folder as the framework's own files (%APPDATA%\Offbeat on Windows).
+            // Never fails: a damaged or unreadable database is replaced or stood in for, and the Home screen says so.
+            database = LocalDatabase.OpenForApp(host.Storage.GetFullPath(LocalDatabase.FILE_NAME));
+            if (database.Problem != null)
+                Logger.Log(database.Problem, level: LogLevel.Important);
+            dependencies.Cache(database);
+
             // SDL's relative mouse mode registers its own Raw Input mouse handler, which would take the
             // process's mouse registration away from the precise input listener. Offbeat never needs
             // relative mouse movement, so keep it off.
@@ -58,6 +68,12 @@ namespace Offbeat.Game
             base.LoadComplete();
 
             shell.Navigate(0);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            database?.Dispose();
         }
     }
 }
