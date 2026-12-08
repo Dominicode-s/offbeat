@@ -40,6 +40,10 @@ namespace Offbeat.Game.Tests.Drills
             Assert.That(keys.Map(key(DrillKeys.VK_Z)), Is.Null);
             Assert.That(keys.Describe(), Is.EqualTo("D F"));
 
+            var symbols = DrillKeys.From(new ushort[] { 0xBA, 0xBF });
+            Assert.That(symbols.PrimaryName, Is.EqualTo("key BA"));
+            Assert.That(symbols.SecondaryName, Is.EqualTo("key BF"));
+
             Assert.That(DrillKeys.From(new ushort[] { 0x44 }), Is.SameAs(DrillKeys.DEFAULT), "needs two");
             Assert.That(DrillKeys.From(new ushort[] { 0x44, 0x44 }), Is.SameAs(DrillKeys.DEFAULT), "two different");
         }

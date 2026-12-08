@@ -49,7 +49,13 @@ namespace Offbeat.Game.Drills
         }
 
         /// <summary>"Z X", for showing the player.</summary>
-        public string Describe() => string.Join(" ", new[] { Primary, Secondary }.Select(name));
+        public string Describe() => $"{PrimaryName} {SecondaryName}";
+
+        /// <summary>The first key's name, e.g. "Z".</summary>
+        public string PrimaryName => name(Primary);
+
+        /// <summary>The second key's name, e.g. "X".</summary>
+        public string SecondaryName => name(Secondary);
 
         private static string name(ushort vk) => vk switch
         {
