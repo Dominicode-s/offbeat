@@ -185,7 +185,8 @@ namespace Offbeat.Game.Screens
                 actions.Add(new OffbeatButton("Start it again", () => restart(entry)));
             details.Add(actions);
 
-            if (plans != null && plan.Sessions.Any(s => s.Items.Any(i => i.Target != null)))
+            bool canOverload = plans != null && CanAdjustTempo(plan);
+            if (plans != null && canOverload)
             {
                 var overload = new Choice<bool>(new[] { (false, "Off"), (true, "On") }, plans.Overloads(entry.Key));
                 overload.Changed += on =>
@@ -205,7 +206,8 @@ namespace Offbeat.Game.Screens
                     Width = 720,
                     AutoSizeAxes = Axes.Y,
                     Text = $"Meet every target in a session and the next is {Core.Training.Overload.STEP_BPM} BPM faster; miss one twice in a row and it's "
-                           + $"{Core.Training.Overload.STEP_BPM} BPM slower (up to {Core.Training.Overload.MAX_BPM} either way). Speed tests and ladders stay as they are.",
+                           + $"{Core.Training.Overload.STEP_BPM} BPM slower (up to {Core.Training.Overload.MAX_BPM} either way). Speed tests and ladders stay as they are. "
+                           + "Counts from when you turn it on; changing the plan's sessions starts it over.",
                 });
             }
             else
@@ -213,12 +215,12 @@ namespace Offbeat.Game.Screens
                 Overload = null;
             }
 
-            int adjustment = plans?.TempoAdjustment(entry.Key) ?? 0;
+            int adjustment = canOverload ? plans!.TempoAdjustment(entry.Key) : 0;
 
             if (next < plan.Sessions.Count)
             {
                 var session = Core.Training.Overload.Shift(plan.Sessions[next], adjustment);
-                if (adjustment != 0)
+                if (!session.Equals(plan.Sessions[next]))
                 {
                     details.Add(new SpriteText
                     {
@@ -241,6 +243,10 @@ namespace Offbeat.Game.Screens
             }
         }
 
+        /// <summary>Whether a plan has targets on drills whose tempo can move: only then is adjusting offered.</summary>
+        public static bool CanAdjustTempo(TrainingPlan plan) =>
+            plan.Sessions.Any(s => s.Items.Any(i => i.Target != null && Core.Training.Overload.CanShift(i.Drill)));
+
         /// <summary>Makes <paramref name="entry"/> the plan being followed.</summary>
         public void Follow(PlanEntry entry)
         {
@@ -261,7 +267,7 @@ namespace Offbeat.Game.Screens
             if (index >= active.Plan.Sessions.Count)
                 return;
 
-            var session = Core.Training.Overload.Shift(active.Plan.Sessions[index], plans.TempoAdjustment(active.Key));
+            var session = Core.Training.Overload.Shift(active.Plan.Sessions[index], CanAdjustTempo(active.Plan) ? plans.TempoAdjustment(active.Key) : 0);
             var runner = new SessionRunner(session, PlayerSetup.For(profiles, output));
             runner.Finished += (met, targets, complete) => sessionOver(active, index, met, targets, complete, runner.StoppedByPlayer);
             Runner = runner;

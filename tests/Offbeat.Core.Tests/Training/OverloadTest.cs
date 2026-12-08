@@ -51,12 +51,27 @@ namespace Offbeat.Core.Tests.Training
         }
 
         [Test]
-        public void TestShiftsThatWouldBeInvalidAreSkipped()
+        public void TestShiftsGoAsFarAsTheyValidlyCan()
         {
-            // 390 BPM for 600 s is already near the note limit; faster would pass it.
+            // 100 BPM for 600 s is 4000 notes, near the 4096 limit: 102 BPM is as fast as it gets.
             var longest = new DeathstreamDrill { StartBpm = 100, EndBpm = 100, Seconds = 600 };
-            Assert.DoesNotThrow(longest.Validate);
-            Assert.That(Overload.Shift(longest, 40), Is.SameAs(longest));
+            Assert.That(Overload.Shift(longest, 40), Is.EqualTo(longest with { StartBpm = 102, EndBpm = 102 }));
+
+            // Rhythm drills stop at 300 BPM: never slower than written after a met session.
+            var rhythm = new RhythmDrill { Bpm = 290 };
+            Assert.DoesNotThrow(rhythm.Validate);
+            Assert.That(Overload.Shift(rhythm, 15), Is.EqualTo(rhythm with { Bpm = 300 }));
+
+            Assert.That(Overload.Shift(new BurstDrill { Bpm = 200 }, -5), Is.EqualTo(new BurstDrill { Bpm = 195 }));
+            Assert.That(Overload.Shift(new AlternateCheckDrill { Bpm = 160 }, 5), Is.EqualTo(new AlternateCheckDrill { Bpm = 165 }));
+        }
+
+        [Test]
+        public void TestWhatCanShift()
+        {
+            Assert.That(Overload.CanShift(new StreamDrill()), Is.True);
+            Assert.That(Overload.CanShift(new BpmLadderDrill()), Is.False);
+            Assert.That(Overload.CanShift(new SpeedTestDrill { Seconds = 10 }), Is.False);
         }
 
         [Test]

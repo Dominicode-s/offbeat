@@ -169,12 +169,26 @@ namespace Offbeat.Game.Store
         });
 
         /// <summary>Whether the plan adjusts its tempo as you go (see <see cref="Overload"/>).</summary>
-        public bool Overloads(string key) => database.GetSetting("plan.overload." + key) == "1";
+        public bool Overloads(string key) => overloadingSince(key) != null;
 
-        public void SetOverloads(string key, bool on) => database.SetSetting("plan.overload." + key, on ? "1" : string.Empty);
+        /// <summary>Turns adjusting on or off. Turning it on counts only sessions from then on.</summary>
+        public void SetOverloads(string key, bool on)
+        {
+            if (on == Overloads(key))
+                return;
 
-        /// <summary>The tempo change for the plan's next session: 0 unless it adjusts as you go.</summary>
-        public int TempoAdjustment(string key) => Overloads(key) ? Overload.Adjustment(Done(key).Select(d => (d.TargetsMet, d.Targets))) : 0;
+            database.SetSetting("plan.overload." + key, on ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty);
+        }
+
+        /// <summary>The tempo change for the plan's next session: 0 unless it adjusts as you go, from sessions since it was turned on.</summary>
+        public int TempoAdjustment(string key) => overloadingSince(key) is DateTimeOffset since
+            ? Overload.Adjustment(Done(key).Where(d => d.CompletedAt >= since).Select(d => (d.TargetsMet, d.Targets)))
+            : 0;
+
+        private DateTimeOffset? overloadingSince(string key) =>
+            long.TryParse(database.GetSetting("plan.overload." + key), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long ms)
+                ? DateTimeOffset.FromUnixTimeMilliseconds(ms)
+                : null;
 
         /// <summary>The next session to do (past the last means the plan's finished).</summary>
         public int NextSession(string key)

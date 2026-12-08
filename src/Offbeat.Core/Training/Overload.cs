@@ -18,7 +18,10 @@ namespace Offbeat.Core.Training
         public const int MAX_BPM = 40;
 
         /// <summary>The tempo change for the next session, from the sessions done so far (oldest first).</summary>
-        /// <remarks>Sessions without targets don't count either way.</remarks>
+        /// <remarks>
+        /// Sessions without targets don't count either way. After a lowering the misses count from zero again, so it takes
+        /// another two in a row to lower it further.
+        /// </remarks>
         public static int Adjustment(IEnumerable<(int TargetsMet, int Targets)> sessions)
         {
             ArgumentNullException.ThrowIfNull(sessions);
@@ -47,15 +50,28 @@ namespace Offbeat.Core.Training
         }
 
         /// <summary>
-        /// <paramref name="spec"/> faster or slower by <paramref name="bpm"/>, kept within the allowed tempos. Speed tests
-        /// and BPM ladders (which find your speed themselves) are left alone, as is anything the change would make invalid.
+        /// <paramref name="spec"/> faster or slower by <paramref name="bpm"/>, or as far as it can go that way and still be
+        /// valid (a drill's own tempo limit, or a long deathstream's note limit). Speed tests and BPM ladders, which find
+        /// your speed themselves, are left alone.
         /// </summary>
         public static DrillSpec Shift(DrillSpec spec, int bpm)
         {
             ArgumentNullException.ThrowIfNull(spec);
-            if (bpm == 0)
-                return spec;
 
+            for (int tried = bpm; tried != 0; tried -= Math.Sign(tried))
+            {
+                if (shiftExactly(spec, tried) is DrillSpec valid)
+                    return valid;
+            }
+
+            return spec;
+        }
+
+        /// <summary>Whether <see cref="Shift(DrillSpec, int)"/> changes this kind of drill at all.</summary>
+        public static bool CanShift(DrillSpec spec) => !ReferenceEquals(Shift(spec, STEP_BPM), spec) || !ReferenceEquals(Shift(spec, -STEP_BPM), spec);
+
+        private static DrillSpec? shiftExactly(DrillSpec spec, int bpm)
+        {
             double shift(double tempo) => Math.Clamp(tempo + bpm, DrillSpec.MIN_BPM, DrillSpec.MAX_BPM);
 
             DrillSpec shifted = spec switch
@@ -70,6 +86,9 @@ namespace Offbeat.Core.Training
                 _ => spec,
             };
 
+            if (ReferenceEquals(shifted, spec) || shifted == spec)
+                return null;
+
             try
             {
                 shifted.Validate();
@@ -77,8 +96,7 @@ namespace Offbeat.Core.Training
             }
             catch (ArgumentException)
             {
-                // E.g. a long deathstream that would have too many notes when faster.
-                return spec;
+                return null;
             }
         }
 

@@ -203,13 +203,18 @@ namespace Offbeat.Game.Tests.Visual
                 {
                     new PlanItem(new StreamDrill { Bpm = 180, Notes = 32 }, 1, new PlanTarget(150, null)),
                 })).ToArray());
-                var saved = plans.Save(plan);
-                plans.RecordSession(saved.Key, 0, 1, 1);
-                screen.Follow(saved);
+                screen.Follow(plans.Save(plan));
             });
             AddAssert("off: as written", () => screen.Overload?.Current == false && text().Contains("Stream · 180 BPM"));
             AddStep("turn it on", () => screen.Overload!.Current = true);
-            AddAssert("faster after a session that met its target", () => text().Contains("Tempo +5 BPM") && text().Contains("Stream · 185 BPM"));
+            AddAssert("nothing to go on yet", () => !text().Contains("Tempo +") && text().Contains("Stream · 180 BPM"));
+            AddStep("a session that met its target", () =>
+            {
+                System.Threading.Thread.Sleep(2);
+                plans.RecordSession(plans.ActiveKey!, 0, 1, 1);
+                screen.Select(plans.Active!);
+            });
+            AddAssert("faster", () => text().Contains("Tempo +5 BPM") && text().Contains("Stream · 185 BPM"));
             AddStep("start", () => screen.StartNext());
             AddAssert("played faster", () => runnerText().Contains("Stream · 185 BPM"));
         }
