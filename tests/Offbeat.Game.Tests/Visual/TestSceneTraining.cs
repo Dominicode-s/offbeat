@@ -6,8 +6,10 @@ using Offbeat.Core.Training;
 using Offbeat.Game.Audio;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Input;
+using Offbeat.Game.Reminders;
 using Offbeat.Game.Screens;
 using Offbeat.Game.Store;
+using Offbeat.Game.Tests.Reminders;
 using Offbeat.Game.Tests.Store;
 using Offbeat.Game.Training;
 using osu.Framework.Graphics;
@@ -190,6 +192,30 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("a plan of my own", () => screen.Selected is { IsStarter: false } s && s.Plan.Sessions.SequenceEqual(StarterPlans.ALL[0].Sessions));
             AddStep("delete it", () => button("Delete it").TriggerClick());
             AddAssert("gone", () => plans.All().Count == StarterPlans.ALL.Count);
+        }
+
+        [Test]
+        public void TestReminderSettingsNeedATray()
+        {
+            AddAssert("no tray, no settings", () => screen.ReminderHour == null && !text().Contains("Daily reminder"));
+            AddStep("with a tray", () =>
+            {
+                var reminders = new ReminderService(new FakeTray());
+                screen.Exit();
+                ((Container)Child).Add(new TestDependencies((typeof(ReminderService), reminders), (typeof(LocalDatabase), temp!.Database))
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Children = new Drawable[] { reminders, new ScreenStack(screen = new TrainingScreen()) { RelativeSizeAxes = Axes.Both } },
+                });
+            });
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddAssert("settings shown, off", () => screen.ReminderHour?.Current == -1 && screen.KeepInTray?.Current == false);
+            AddStep("remind at 19:00, keep in the tray", () =>
+            {
+                screen.ReminderHour!.Current = 19;
+                screen.KeepInTray!.Current = true;
+            });
+            AddAssert("saved", () => temp!.Database.GetSetting(ReminderService.HOUR_SETTING) == "19" && temp.Database.GetSetting(ReminderService.TRAY_SETTING) == "1");
         }
 
         /// <summary>A two-session plan of speed tests (they start without the audio clock, which tests don't have), followed.</summary>

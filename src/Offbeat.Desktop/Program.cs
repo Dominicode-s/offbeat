@@ -1,5 +1,6 @@
 using System;
 using System.Runtime;
+using System.Threading;
 using Offbeat.Core.Input;
 using Offbeat.Desktop.Input;
 using Offbeat.Game;
@@ -22,6 +23,20 @@ namespace Offbeat.Desktop
             // set at normal priority, so this keeps SDL on ordinary key messages. Must run before SDL loads.
             Environment.SetEnvironmentVariable("SDL_WINDOWS_RAW_KEYBOARD", "0");
 
+            // One Offbeat at a time (two would share the database and fight over raw input). Starting it again while
+            // it runs, perhaps hidden in the tray, brings that one back instead.
+            // (Named events are Windows-only in .NET, so elsewhere there's no guard.)
+            bool first = true;
+            using var instance = OperatingSystem.IsWindows() ? new Mutex(true, @"Local\Offbeat.Instance", out first) : null;
+            using var showSignal = OperatingSystem.IsWindows() ? new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Offbeat.Show") : null;
+            if (showSignal != null && !first)
+            {
+                if (OperatingSystem.IsWindows())
+                    Tray.TrayNative.AllowSetForegroundWindow(Tray.TrayNative.ASFW_ANY);
+                showSignal.Set();
+                return;
+            }
+
             // Input timestamps are taken in managed code, so a blocking garbage collection can delay them.
             // Avoid blocking gen2 collections where possible.
             GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
@@ -35,15 +50,36 @@ namespace Offbeat.Desktop
             });
 
             using RawInputListener? listener = startInput();
+            using Tray.TrayIcon? tray = startTray();
             using OffbeatGame game = new OffbeatGame(listener ?? (ITimedInputSource)NullTimedInputSource.INSTANCE)
             {
                 Credentials = OperatingSystem.IsWindows() ? new Online.WindowsCredentialStore() : new Offbeat.Game.Online.MemoryCredentialStore(),
+                Tray = tray,
                 InitialScreen = Array.Find(args, a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase))?["--screen=".Length..],
             };
+            var showWait = showSignal == null ? null : ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => game.ShowWindow(), null, Timeout.Infinite, executeOnlyOnce: false);
             host.Run(game);
+            showWait?.Unregister(null);
 
             if (listener != null && OperatingSystem.IsWindows())
                 Logger.Log($"Precise input on exit: {listener.Stats}; GC latency mode {GCSettings.LatencyMode}");
+        }
+
+        private static Tray.TrayIcon? startTray()
+        {
+            if (!OperatingSystem.IsWindows())
+                return null;
+
+            try
+            {
+                return Tray.TrayIcon.Start();
+            }
+            catch (InvalidOperationException e)
+            {
+                // No reminders or closing to the tray; everything else works.
+                Logger.Error(e, "The tray icon is unavailable.");
+                return null;
+            }
         }
 
         private static RawInputListener? startInput()

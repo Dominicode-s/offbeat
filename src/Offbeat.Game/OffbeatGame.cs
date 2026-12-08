@@ -30,6 +30,12 @@ namespace Offbeat.Game
         /// <summary>Where the session token is kept: Windows Credential Manager from the desktop host, memory otherwise.</summary>
         public Online.ICredentialStore Credentials { get; init; } = new Online.MemoryCredentialStore();
 
+        /// <summary>The notification-area icon, from the desktop host on Windows.</summary>
+        public Reminders.ITray? Tray { get; init; }
+
+        private Reminders.ReminderService reminders = null!;
+        private bool quitting;
+
         private Online.Account account = null!;
         private readonly Online.Submissions submissions = new Online.Submissions();
 
@@ -51,6 +57,7 @@ namespace Offbeat.Game
             dependencies.Cache(outputMonitor);
             dependencies.Cache(account = new Online.Account(Credentials));
             dependencies.Cache(submissions);
+            dependencies.Cache(reminders = new Reminders.ReminderService(Tray));
             return dependencies;
         }
 
@@ -76,7 +83,8 @@ namespace Offbeat.Game
 
             // The input pump and metronome host first: children update in order, so this frame's input events are
             // delivered before any screen's Update runs.
-            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, shell = new OffbeatShell() };
+            reminders.InUse = () => host.IsActive.Value || shell.InputLocked;
+            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, reminders, shell = new OffbeatShell() };
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());
             shell.AddDestination("Drills", () => new DrillsScreen());
@@ -92,6 +100,53 @@ namespace Offbeat.Game
             base.LoadComplete();
 
             shell.Navigate(Math.Max(0, shell.Rail.Items.ToList().FindIndex(i => string.Equals(i.Title, InitialScreen, StringComparison.OrdinalIgnoreCase))));
+        }
+
+        protected override void LoadAsyncComplete()
+        {
+            base.LoadAsyncComplete();
+
+            if (Tray != null)
+            {
+                Tray.OpenRequested += () => Schedule(showWindow);
+                Tray.QuitRequested += () => Schedule(() =>
+                {
+                    quitting = true;
+                    Exit();
+                });
+            }
+        }
+
+        /// <summary>Closing the window hides it to the tray instead, if the player chose that.</summary>
+        protected override bool OnExiting()
+        {
+            if (!quitting && reminders.KeepInTray && Host.Window != null)
+            {
+                Logger.Log("Closed to the tray.");
+
+                // Not mid-drill with no window: leaving the screen stops the drill (and its metronome).
+                if (shell.InputLocked)
+                    shell.Navigate(0);
+
+                Host.Window.Hide();
+                return true;
+            }
+
+            return base.OnExiting();
+        }
+
+        /// <summary>Brings the window back (from the tray, or when Offbeat's started again while running). Any thread.</summary>
+        public void ShowWindow() => Schedule(showWindow);
+
+        private void showWindow()
+        {
+            if (Host.Window == null)
+                return;
+
+            Host.Window.Show();
+            if (Host.Window.WindowState == osu.Framework.Platform.WindowState.Minimised)
+                Host.Window.WindowState = osu.Framework.Platform.WindowState.Normal;
+            Host.Window.Raise();
         }
 
         protected override void Dispose(bool isDisposing)

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Offbeat.Core.Drills;
 using Offbeat.Core.Scoring;
+using Offbeat.Core.Training;
 using Offbeat.Game.Drills;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Progress;
@@ -33,8 +34,17 @@ namespace Offbeat.Game.Screens
         [Resolved(CanBeNull = true)]
         private ProfileStore? profiles { get; set; }
 
+        [Resolved(CanBeNull = true)]
+        private PlanStore? plans { get; set; }
+
+        /// <summary>The time zone days are counted in (for tests).</summary>
+        public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Local;
+
+        /// <summary>The time now (for tests).</summary>
+        public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
+
         private FillFlowContainer drillList = null!, drillCharts = null!;
-        private Container ladderChart = null!, offsetChart = null!;
+        private Container ladderChart = null!, offsetChart = null!, practice = null!;
         private SpriteText exportMessage = null!;
 
         /// <summary>The drill whose history is shown.</summary>
@@ -42,6 +52,15 @@ namespace Offbeat.Game.Screens
 
         /// <summary>The charts on screen (for tests).</summary>
         public IEnumerable<ProgressChart> Charts => drillCharts.OfType<ProgressChart>().Concat(ladderChart.OfType<ProgressChart>()).Concat(offsetChart.OfType<ProgressChart>());
+
+        /// <summary>The practice streak and calendar (for tests).</summary>
+        public Stat? CurrentStreak { get; private set; }
+
+        public Stat? LongestStreak { get; private set; }
+
+        public Stat? ThisWeek { get; private set; }
+
+        public ActivityHeatmap? Heatmap { get; private set; }
 
         /// <summary>The last export's file paths (for tests).</summary>
         public IReadOnlyList<string> Exported { get; private set; } = Array.Empty<string>();
@@ -60,6 +79,7 @@ namespace Offbeat.Game.Screens
                 Spacing = new osuTK.Vector2(0, 40),
                 Children = new Drawable[]
                 {
+                    section("Practice", practice = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y }),
                     section("Drills", new FillFlowContainer
                     {
                         RelativeSizeAxes = Axes.X,
@@ -111,6 +131,7 @@ namespace Offbeat.Game.Screens
                 },
             };
 
+            showPractice();
             showDrills();
             showLadders();
             showOffsets();
@@ -177,6 +198,54 @@ namespace Offbeat.Game.Screens
                 Logger.Error(e, "Couldn't export.");
                 exportMessage.Text = "Couldn't export: " + e.Message;
             }
+        }
+
+        private void showPractice()
+        {
+            var runDays = safely(() => runs?.PlayedAt(), Array.Empty<DateTimeOffset>())!.Select(t => PracticeCalendar.LocalDay(t, Zone));
+            var sessionDays = safely(() => plans?.SessionsFinishedAt(), Array.Empty<DateTimeOffset>())!.Select(t => PracticeCalendar.LocalDay(t, Zone));
+            var calendar = new PracticeCalendar(runDays, sessionDays);
+            var today = PracticeCalendar.LocalDay(Now(), Zone);
+
+            var week = calendar.Week(today);
+            var last = calendar.Week(today.AddDays(-7));
+            int streak = calendar.CurrentStreak(today);
+
+            practice.Child = new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Vertical,
+                Spacing = new osuTK.Vector2(0, 24),
+                Children = new Drawable[]
+                {
+                    new FillFlowContainer
+                    {
+                        AutoSizeAxes = Axes.Both,
+                        Direction = FillDirection.Horizontal,
+                        Spacing = new osuTK.Vector2(48, 0),
+                        Children = new Drawable[]
+                        {
+                            CurrentStreak = new Stat("Streak") { Value = days(streak), Highlighted = streak > 0 },
+                            LongestStreak = new Stat("Longest streak") { Value = days(calendar.LongestStreak) },
+                            ThisWeek = new Stat("This week") { Value = describe(week) },
+                            new Stat("Last week") { Value = describe(last) },
+                        },
+                    },
+                    new SpriteText
+                    {
+                        Text = streak > 0 && !calendar.PractisedOn(today) ? "Play a drill today to keep your streak going." : string.Empty,
+                        Font = OffbeatFont.Sans(OffbeatFont.BODY),
+                        Colour = OffbeatColours.MUTED,
+                    },
+                    Heatmap = new ActivityHeatmap(calendar, today),
+                },
+            };
+
+            static string days(int count) => count == 1 ? "1 day" : $"{count.ToString(invariant)} days";
+
+            static string describe(PracticeWeek w) => $"{w.Days.ToString(invariant)}/7 days, {w.Runs.ToString(invariant)} runs"
+                                                     + (w.Sessions > 0 ? $", {w.Sessions.ToString(invariant)} {(w.Sessions == 1 ? "session" : "sessions")}" : string.Empty);
         }
 
         private void showDrills()

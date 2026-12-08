@@ -155,6 +155,18 @@ namespace Offbeat.Game.Store
             });
         }
 
+        /// <summary>When every session (of any plan, restarted or not) was finished.</summary>
+        public IReadOnlyList<DateTimeOffset> SessionsFinishedAt() => !IsAvailable ? Array.Empty<DateTimeOffset>() : database.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "SELECT completed_at FROM plan_sessions";
+            using var r = command.ExecuteReader();
+            var times = new List<DateTimeOffset>();
+            while (r.Read())
+                times.Add(DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(0)));
+            return times;
+        });
+
         /// <summary>The next session to do (past the last means the plan's finished).</summary>
         public int NextSession(string key)
         {

@@ -137,6 +137,18 @@ namespace Offbeat.Game.Store
             return query("ORDER BY created_at DESC, id DESC LIMIT $count", c => c.Parameters.AddWithValue("$count", count));
         }
 
+        /// <summary>When each run was played (cheaper than loading them all), for streaks and the activity calendar.</summary>
+        public IReadOnlyList<DateTimeOffset> PlayedAt() => !IsAvailable ? Array.Empty<DateTimeOffset>() : database.Use(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "SELECT created_at FROM drill_runs";
+            using var r = command.ExecuteReader();
+            var times = new List<DateTimeOffset>();
+            while (r.Read())
+                times.Add(DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(0)));
+            return times;
+        });
+
         /// <summary>Every run, oldest first.</summary>
         public IReadOnlyList<StoredRun> All() => !IsAvailable ? Array.Empty<StoredRun>() : query("ORDER BY created_at, id", _ => { });
 

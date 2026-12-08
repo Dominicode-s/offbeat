@@ -5,6 +5,7 @@ using Offbeat.Core.Training;
 using Offbeat.Game.Audio;
 using Offbeat.Game.Drills;
 using Offbeat.Game.Graphics;
+using Offbeat.Game.Reminders;
 using Offbeat.Game.Shell;
 using Offbeat.Game.Store;
 using Offbeat.Game.Training;
@@ -35,6 +36,15 @@ namespace Offbeat.Game.Screens
 
         [Resolved(CanBeNull = true)]
         private OffbeatShell? shell { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private ReminderService? reminders { get; set; }
+
+        /// <summary>The reminder hour choice (-1 for off), shown when there's a tray icon to remind from.</summary>
+        public Choice<int>? ReminderHour { get; private set; }
+
+        /// <summary>The "when you close Offbeat" choice.</summary>
+        public Choice<bool>? KeepInTray { get; private set; }
 
         private FillFlowContainer browse = null!, planList = null!, details = null!;
         private Container running = null!, editing = null!;
@@ -82,6 +92,7 @@ namespace Offbeat.Game.Screens
                             planList = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Full, Margin = new MarginPadding { Left = -16 } },
                             details = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical, Spacing = new osuTK.Vector2(0, 12) },
                             message = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
+                            reminderSettings(),
                         },
                     },
                     running = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y },
@@ -90,6 +101,46 @@ namespace Offbeat.Game.Screens
             };
 
             refresh();
+        }
+
+        private Drawable reminderSettings()
+        {
+            if (reminders?.Tray == null)
+                return Empty();
+
+            var hours = new[] { (-1, "Off") }.Concat(ReminderSchedule.HOURS.Select(h => (h, $"{h.ToString("00", CultureInfo.InvariantCulture)}:00"))).ToList();
+            ReminderHour = new Choice<int>(hours, reminders.Hour ?? -1);
+            ReminderHour.Changed += h => reminders.Hour = h < 0 ? null : h;
+
+            KeepInTray = new Choice<bool>(new[] { (false, "Quit"), (true, "Keep running in the tray") }, reminders.KeepInTray);
+            KeepInTray.Changed += keep => reminders.KeepInTray = keep;
+
+            return new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Vertical,
+                Spacing = new osuTK.Vector2(0, 12),
+                Margin = new MarginPadding { Top = 16 },
+                Children = new Drawable[]
+                {
+                    new SpriteText { Text = "Daily reminder", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                    ReminderHour,
+                    new SpriteText { Text = "When you close Offbeat", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                    KeepInTray,
+                    new TextFlowContainer(t =>
+                    {
+                        t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
+                        t.Colour = OffbeatColours.MUTED;
+                    })
+                    {
+                        Width = 720,
+                        AutoSizeAxes = Axes.Y,
+                        Text = "If you haven't played by then, a notification reminds you. Offbeat has to be running for that, so keep it in the tray. "
+                               + "Open it again from the tray icon.",
+                    },
+                },
+            };
         }
 
         /// <summary>Shows a plan's details.</summary>
