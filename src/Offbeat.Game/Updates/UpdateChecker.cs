@@ -160,9 +160,10 @@ namespace Offbeat.Game.Updates
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
                 }
-                catch (Exception e) when (e is HttpRequestException or FormatException or TaskCanceledException)
+                catch (Exception e)
                 {
-                    Logger.Log($"Update check failed: {e.Message}");
+                    // Anything at all: never left stuck at "Checking".
+                    Logger.Log($"Update check failed: {e.GetType().Name}: {e.Message}");
                     fail("Couldn't check for updates.", token);
                 }
             }, CancellationToken.None);
@@ -197,6 +198,11 @@ namespace Offbeat.Game.Updates
                 {
                     Logger.Error(e, "Update download failed.");
                     fail(e.Message, token);
+                }
+                catch (Exception e)
+                {
+                    Logger.Error(e, "Update download failed.");
+                    fail("The update couldn't be downloaded.", token);
                 }
             }, CancellationToken.None);
         }

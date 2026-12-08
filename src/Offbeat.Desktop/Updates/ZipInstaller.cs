@@ -20,35 +20,86 @@ namespace Offbeat.Desktop.Updates
     internal sealed class ZipInstaller : IUpdateInstaller
     {
         public const string STAGING = "update-staging";
-        public const string OLD_SUFFIX = ".old";
+        public const string OLD_SUFFIX = ".offbeat-old";
+
+        /// <summary>Lists the files an update moved aside, so only those are deleted afterwards.</summary>
+        public const string MOVED_LIST = "update-moved.txt";
+
+        /// <summary>Passed to the new version, with this process's id: it waits for this one to exit before starting.</summary>
+        public const string AFTER_UPDATE = "--after-update=";
+
+        /// <summary>The package's exe, installed as whatever the running exe is called ("Offbeat (1).exe" from a browser).</summary>
+        public const string PACKAGE_EXE = "Offbeat.exe";
 
         private readonly string folder;
         private readonly string exeName;
+        private readonly string[] arguments;
         private readonly Func<HttpMessageHandler?> handler;
-        private readonly Action<string> start;
+        private readonly Action<string, string[]> start;
+        private bool applied;
 
         /// <param name="exePath">The running exe.</param>
+        /// <param name="arguments">Its command line, passed on to the new version (e.g. --portable).</param>
         /// <param name="handler">For tests: answers HTTP instead of the network.</param>
-        /// <param name="start">For tests: starts the new exe.</param>
-        public ZipInstaller(string exePath, Func<HttpMessageHandler?>? handler = null, Action<string>? start = null)
+        /// <param name="start">For tests: starts the new exe with its arguments.</param>
+        public ZipInstaller(string exePath, string[]? arguments = null, Func<HttpMessageHandler?>? handler = null, Action<string, string[]>? start = null)
         {
-            this.start = start ?? (exe => Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) }));
+            this.arguments = arguments ?? Array.Empty<string>();
+            this.start = start ?? ((exe, args) =>
+            {
+                var info = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) };
+                foreach (string a in args)
+                    info.ArgumentList.Add(a);
+                Process.Start(info);
+            });
             folder = Path.GetDirectoryName(Path.GetFullPath(exePath)) ?? throw new ArgumentException("No folder.", nameof(exePath));
             exeName = Path.GetFileName(exePath);
             this.handler = handler ?? (() => null);
         }
 
-        /// <summary>Files the last update moved aside: deleted at start, once the old version's gone.</summary>
+        /// <summary>
+        /// Deletes exactly the files the last update moved aside (as it listed them), once the old version's gone. Nothing
+        /// else in the folder is touched: Offbeat may well be running from Downloads.
+        /// </summary>
         public void CleanUp()
         {
+            string list = Path.Combine(folder, MOVED_LIST);
+            string[] moved;
             try
             {
-                foreach (string old in Directory.EnumerateFiles(folder, "*" + OLD_SUFFIX, SearchOption.AllDirectories))
-                    File.Delete(old);
+                moved = File.Exists(list) ? File.ReadAllLines(list) : Array.Empty<string>();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                // Still in use, or not ours to delete: next time.
+                return;
+            }
+
+            bool all = true;
+            foreach (string relative in moved)
+            {
+                string path = Path.GetFullPath(Path.Combine(folder, relative));
+                if (!relative.EndsWith(OLD_SUFFIX, StringComparison.Ordinal) || !path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    all = false;
+                }
+            }
+
+            if (all)
+            {
+                try
+                {
+                    File.Delete(list);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                }
             }
         }
 
@@ -67,7 +118,7 @@ namespace Offbeat.Desktop.Updates
                 http.Timeout = TimeSpan.FromMinutes(10);
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("Offbeat-updater");
 
-                byte[] expected = ReleaseFeed.ParseChecksum(await http.GetStringAsync(release.Checksum, cancellation).ConfigureAwait(false));
+                byte[] expected = ReleaseFeed.ParseChecksum(await readSmallAsync(http, release.Checksum, cancellation).ConfigureAwait(false));
 
                 using (var response = await http.GetAsync(release.Package, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false))
                 {
@@ -80,14 +131,17 @@ namespace Offbeat.Desktop.Updates
                     await using var file = File.Create(zip);
                     var buffer = new byte[81920];
                     long read = 0;
-                    int n;
+                    int n, percent = -1;
                     while ((n = await source.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
                     {
                         read += n;
                         if (read > ReleaseFeed.MAX_PACKAGE_BYTES)
                             throw new UpdateException("That update is far too large.");
                         await file.WriteAsync(buffer.AsMemory(0, n), cancellation).ConfigureAwait(false);
-                        progress.Report(total > 0 ? Math.Min(1, (double)read / total) : 0);
+                        // Whole percents only: each report redraws the panel.
+                        int now = total > 0 ? (int)Math.Min(100, read * 100 / total) : 0;
+                        if (now != percent)
+                            progress.Report((percent = now) / 100.0);
                     }
                 }
 
@@ -103,7 +157,7 @@ namespace Offbeat.Desktop.Updates
 
                 using (var archive = ZipFile.OpenRead(zip))
                 {
-                    if (archive.GetEntry(exeName) == null && archive.GetEntry("Offbeat.exe") == null)
+                    if (archive.GetEntry(PACKAGE_EXE) == null)
                         throw new UpdateException("That update has no Offbeat in it.");
 
                     foreach (var entry in archive.Entries)
@@ -148,42 +202,48 @@ namespace Offbeat.Desktop.Updates
 
         public void ApplyAndRestart()
         {
+            if (applied)
+                return;
+
             string staging = Path.Combine(folder, STAGING);
             if (!Directory.Exists(staging))
                 throw new UpdateException("There's no downloaded update to install.");
 
-            var moved = new System.Collections.Generic.List<(string From, string To)>();
+            // Each step, so a failure partway can be undone: (installed file, where the old one went or null if it was new, the staged file).
+            var steps = new System.Collections.Generic.List<(string Target, string? Aside, string Staged)>();
             try
             {
                 foreach (string file in Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).ToList())
                 {
                     string relative = Path.GetRelativePath(staging, file);
-                    string target = Path.Combine(folder, relative);
+                    string target = relative.Equals(PACKAGE_EXE, StringComparison.OrdinalIgnoreCase) ? Path.Combine(folder, exeName) : Path.Combine(folder, relative);
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
+                    string? aside = null;
                     if (File.Exists(target))
                     {
-                        string aside = target + OLD_SUFFIX;
+                        aside = target + OLD_SUFFIX;
                         File.Delete(aside);
                         File.Move(target, aside);
-                        moved.Add((aside, target));
                     }
 
                     File.Move(file, target);
+                    steps.Add((target, aside, file));
                 }
 
+                File.WriteAllLines(Path.Combine(folder, MOVED_LIST), steps.Where(s => s.Aside != null).Select(s => Path.GetRelativePath(folder, s.Aside!)));
                 Directory.Delete(staging, recursive: true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                // Put back what was moved, so the installed version still runs.
-                foreach (var (aside, target) in moved)
+                // Put everything back as it was, so the installed version still runs (and the staged update can be tried again).
+                foreach (var (target, aside, staged) in Enumerable.Reverse(steps))
                 {
                     try
                     {
-                        if (File.Exists(target))
-                            File.Delete(target);
-                        File.Move(aside, target);
+                        File.Move(target, staged, overwrite: true);
+                        if (aside != null)
+                            File.Move(aside, target);
                     }
                     catch (Exception restore) when (restore is IOException or UnauthorizedAccessException)
                     {
@@ -193,7 +253,27 @@ namespace Offbeat.Desktop.Updates
                 throw new UpdateException($"Couldn't install the update into {folder}.", e);
             }
 
-            start(Path.Combine(folder, exeName));
+            applied = true;
+            var args = arguments.Where(a => !a.StartsWith(AFTER_UPDATE, StringComparison.Ordinal)).Append(AFTER_UPDATE + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            start(Path.Combine(folder, exeName), args.ToArray());
+        }
+
+        /// <summary>A small text file (a checksum), refusing anything large.</summary>
+        private static async Task<string> readSmallAsync(HttpClient http, Uri uri, CancellationToken cancellation)
+        {
+            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            await using var body = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
+            var buffer = new byte[4096];
+            int total = 0, n;
+            while ((n = await body.ReadAsync(buffer.AsMemory(total), cancellation).ConfigureAwait(false)) > 0)
+            {
+                total += n;
+                if (total == buffer.Length)
+                    throw new FormatException("That checksum file is too large.");
+            }
+
+            return System.Text.Encoding.UTF8.GetString(buffer, 0, total);
         }
     }
 }

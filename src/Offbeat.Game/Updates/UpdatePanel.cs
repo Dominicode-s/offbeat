@@ -1,6 +1,7 @@
 using System.Globalization;
 using Offbeat.Game.Graphics;
 using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
@@ -14,6 +15,10 @@ namespace Offbeat.Game.Updates
         private UpdateChecker? updates { get; set; }
 
         private SpriteText status = null!;
+
+        // Bound to the checker's, so they're unbound when this panel goes (the checker outlives every Home screen).
+        private readonly Bindable<UpdateState> state = new Bindable<UpdateState>();
+        private readonly BindableDouble progress = new BindableDouble();
         private FillFlowContainer actions = null!;
 
         /// <summary>What it says (for tests).</summary>
@@ -47,10 +52,12 @@ namespace Offbeat.Game.Updates
                 return;
             }
 
-            updates.State.BindValueChanged(_ => show(), true);
-            updates.Progress.BindValueChanged(_ =>
+            state.BindTo(updates.State);
+            progress.BindTo(updates.Progress);
+            state.BindValueChanged(_ => show(), true);
+            progress.BindValueChanged(_ =>
             {
-                if (updates.State.Value == UpdateState.Downloading)
+                if (state.Value == UpdateState.Downloading)
                     show();
             });
         }

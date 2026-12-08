@@ -55,6 +55,13 @@ namespace Offbeat.Game.Tests.Updates
             AddStep("quit hook", () => checker.Exit = () => exited = true);
             AddUntilStep("offered", () => checker.State.Value == UpdateState.Available && checker.Available!.Version == new Version(1, 4, 0));
             AddAssert("said", () => panel.Status == "Offbeat 1.4.0 is out (you have 1.3.2).");
+            AddStep("leave Home and come back", () =>
+            {
+                var holder = (osu.Framework.Graphics.Containers.Container)panel.Parent!;
+                holder.Remove(panel, true);
+                holder.Add(panel = new UpdatePanel());
+            });
+            AddUntilStep("the new panel shows it", () => panel.IsLoaded && panel.Status == "Offbeat 1.4.0 is out (you have 1.3.2).");
             AddStep("update", () => checker.Download());
             AddUntilStep("ready", () => checker.State.Value == UpdateState.Ready && installer.Downloaded?.Version == new Version(1, 4, 0));
             AddAssert("progress shown to the end", () => checker.Progress.Value == 1);

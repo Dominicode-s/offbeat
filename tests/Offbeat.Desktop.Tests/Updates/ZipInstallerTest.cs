@@ -54,16 +54,21 @@ namespace Offbeat.Desktop.Tests.Updates
             new Uri("https://github.com/Dominicode-s/offbeat/releases/download/v1.2.0/Offbeat-win-x64.zip.sha256"),
             new Uri("https://github.com/Dominicode-s/offbeat/releases/tag/v1.2.0"));
 
-        private ZipInstaller installer(byte[] zip, string? checksum = null, Action<string>? start = null) =>
-            new ZipInstaller(Path.Combine(folder, "Offbeat.exe"), () => new Files(zip, checksum ?? Convert.ToHexString(SHA256.HashData(zip)).ToLowerInvariant() + "  Offbeat-win-x64.zip"),
-                start ?? (_ => { }));
+        private ZipInstaller installer(byte[] zip, string? checksum = null, Action<string, string[]>? start = null, string exe = "Offbeat.exe", string[]? args = null) =>
+            new ZipInstaller(Path.Combine(folder, exe), args,
+                () => new Files(zip, checksum ?? Convert.ToHexString(SHA256.HashData(zip)).ToLowerInvariant() + "  Offbeat-win-x64.zip"),
+                start ?? ((_, _) => { }));
 
         [Test]
         public async Task TestDownloadApplyAndCleanUp()
         {
             string? started = null;
+            string[] startedWith = Array.Empty<string>();
             var zip = package(("Offbeat.exe", "new exe"), ("licenses/offbeat-MIT.txt", "new licence"));
-            var install = installer(zip, start: exe => started = exe);
+            var install = installer(zip, start: (exe, args) => (started, startedWith) = (exe, args), args: new[] { "--portable", "--after-update=1" });
+            File.WriteAllText(Path.Combine(folder, "notes.old"), "the player's, not ours");
+            Directory.CreateDirectory(Path.Combine(folder, "stuff"));
+            File.WriteAllText(Path.Combine(folder, "stuff", "thesis.docx.old"), "also the player's");
             double last = 0;
 
             await install.DownloadAsync(release, new SyncProgress(p => last = p), CancellationToken.None);
@@ -74,13 +79,55 @@ namespace Offbeat.Desktop.Tests.Updates
             install.ApplyAndRestart();
             Assert.That(File.ReadAllText(Path.Combine(folder, "Offbeat.exe")), Is.EqualTo("new exe"));
             Assert.That(File.ReadAllText(Path.Combine(folder, "licenses", "offbeat-MIT.txt")), Is.EqualTo("new licence"));
-            Assert.That(File.ReadAllText(Path.Combine(folder, "Offbeat.exe.old")), Is.EqualTo("old exe"), "the running one moved aside");
+            Assert.That(File.ReadAllText(Path.Combine(folder, "Offbeat.exe" + ZipInstaller.OLD_SUFFIX)), Is.EqualTo("old exe"), "the running one moved aside");
             Assert.That(Directory.Exists(Path.Combine(folder, ZipInstaller.STAGING)), Is.False);
             Assert.That(started, Is.EqualTo(Path.Combine(folder, "Offbeat.exe")));
+            Assert.That(startedWith, Is.EqualTo(new[] { "--portable", ZipInstaller.AFTER_UPDATE + Environment.ProcessId }), "its arguments, and this process to wait for");
+
+            install.ApplyAndRestart();
+            Assert.That(started, Is.Not.Null, "a second click does nothing");
 
             install.CleanUp();
-            Assert.That(File.Exists(Path.Combine(folder, "Offbeat.exe.old")), Is.False);
-            Assert.That(File.Exists(Path.Combine(folder, "licenses", "offbeat-MIT.txt.old")), Is.False);
+            Assert.That(File.Exists(Path.Combine(folder, "Offbeat.exe" + ZipInstaller.OLD_SUFFIX)), Is.False);
+            Assert.That(File.Exists(Path.Combine(folder, "licenses", "offbeat-MIT.txt" + ZipInstaller.OLD_SUFFIX)), Is.False);
+            Assert.That(File.Exists(Path.Combine(folder, "notes.old")) && File.Exists(Path.Combine(folder, "stuff", "thesis.docx.old")), Is.True, "nothing else touched");
+            Assert.That(File.Exists(Path.Combine(folder, ZipInstaller.MOVED_LIST)), Is.False);
+        }
+
+        [Test]
+        public async Task TestARenamedExeIsUpdatedUnderItsName()
+        {
+            File.Move(Path.Combine(folder, "Offbeat.exe"), Path.Combine(folder, "Offbeat (1).exe"));
+            string? started = null;
+            var install = installer(package(("Offbeat.exe", "new exe")), start: (exe, _) => started = exe, exe: "Offbeat (1).exe");
+
+            await install.DownloadAsync(release, new SyncProgress(_ => { }), CancellationToken.None);
+            install.ApplyAndRestart();
+
+            Assert.That(File.ReadAllText(Path.Combine(folder, "Offbeat (1).exe")), Is.EqualTo("new exe"));
+            Assert.That(File.Exists(Path.Combine(folder, "Offbeat.exe")), Is.False);
+            Assert.That(started, Is.EqualTo(Path.Combine(folder, "Offbeat (1).exe")));
+        }
+
+        [Test]
+        public async Task TestAFailedInstallIsUndone()
+        {
+            bool started = false;
+            var install = installer(package(("Offbeat.exe", "new exe"), ("licenses/new.txt", "new"), ("licenses/offbeat-MIT.txt", "new licence")),
+                start: (_, _) => started = true);
+            await install.DownloadAsync(release, new SyncProgress(_ => { }), CancellationToken.None);
+
+            // The licence is open elsewhere, so it can't be moved aside.
+            using (new FileStream(Path.Combine(folder, "licenses", "offbeat-MIT.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.Throws<UpdateException>(install.ApplyAndRestart);
+
+            Assert.That(started, Is.False);
+            Assert.That(File.ReadAllText(Path.Combine(folder, "Offbeat.exe")), Is.EqualTo("old exe"));
+            Assert.That(File.Exists(Path.Combine(folder, "licenses", "new.txt")), Is.False, "new files taken back out");
+            Assert.That(File.ReadAllText(Path.Combine(folder, ZipInstaller.STAGING, "Offbeat.exe")), Is.EqualTo("new exe"), "still staged, to try again");
+
+            install.ApplyAndRestart();
+            Assert.That(started && File.ReadAllText(Path.Combine(folder, "Offbeat.exe")) == "new exe", Is.True);
         }
 
         [Test]
