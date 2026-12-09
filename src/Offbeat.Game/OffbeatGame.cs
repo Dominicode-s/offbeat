@@ -65,7 +65,7 @@ namespace Offbeat.Game
             dependencies.Cache(timedInput);
             dependencies.Cache(metronome);
             dependencies.Cache(outputMonitor);
-            dependencies.Cache(account = new Online.Account(Credentials));
+            dependencies.Cache(account = new Online.Account(Credentials) { DefaultServer = Online.Account.OFFICIAL_SERVER });
             dependencies.Cache(submissions);
             dependencies.Cache(reminders = new Reminders.ReminderService(Tray));
             dependencies.Cache(presence = new Presence.RichPresence(PresenceSink));
