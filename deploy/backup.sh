@@ -12,6 +12,8 @@ mkdir -p "$folder"
 chmod 700 "$folder"
 
 file="$folder/offbeat-$(date +%Y%m%d-%H%M%S).dump"
+# A failed dump leaves nothing behind.
+trap 'rm -f "$file.partial"' EXIT
 # Written to a temporary name first, so a failed dump never looks like a good one.
 docker compose -f compose.yaml --env-file .env exec -T database pg_dump -U offbeat -d offbeat -Fc > "$file.partial"
 mv "$file.partial" "$file"

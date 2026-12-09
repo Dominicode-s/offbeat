@@ -15,7 +15,9 @@ RUN dotnet publish src/Offbeat.Server/Offbeat.Server.csproj -c Release --no-rest
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # Npgsql looks for the GSSAPI (Kerberos) library at start-up; without it the runtime logs a missing-library error.
-RUN apt-get update     && apt-get install -y --no-install-recommends libgssapi-krb5-2     && rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app .
 ENV ASPNETCORE_HTTP_PORTS=8080 \

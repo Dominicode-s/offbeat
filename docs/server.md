@@ -26,7 +26,8 @@ the image, so `GET /v1/version` says what's running.
 ## Backups
 
 `deploy/backup.sh` dumps the database with `pg_dump` (custom format) into `~/backups/offbeat` and deletes dumps older
-than 14 days (`KEEP_DAYS`). Run it nightly from the deploying user's crontab:
+than 14 days (`KEEP_DAYS`). Run it once by hand first (it creates the folder the cron line logs to), then nightly from
+the deploying user's crontab:
 
 ```cron
 30 3 * * * /home/you/offbeat/deploy/backup.sh >> /home/you/backups/offbeat/backup.log 2>&1
@@ -35,10 +36,19 @@ than 14 days (`KEEP_DAYS`). Run it nightly from the deploying user's crontab:
 The dumps sit on the same machine as the database, so they cover mistakes and corruption, not losing the disk: copy them
 elsewhere too if the leaderboards matter.
 
-To restore a dump into the running database (this replaces what's there):
+To restore a dump, replacing everything in the database: stop the server (so nothing writes meanwhile), empty the schema
+(a restore only drops what the dump has, and tables from later migrations left behind would stop the server starting),
+restore in one transaction, and start the server again. It migrates anything newer on start-up.
 
 ```sh
-docker compose -f deploy/compose.yaml --env-file deploy/.env exec -T database   pg_restore -U offbeat -d offbeat --clean --if-exists --no-owner < ~/backups/offbeat/offbeat-YYYYMMDD-HHMMSS.dump
+cd ~/offbeat/deploy
+dc="docker compose -f compose.yaml --env-file .env"
+$dc stop server
+$dc exec -T database psql -U offbeat -d offbeat -v ON_ERROR_STOP=1 \
+  -c "DROP SCHEMA public CASCADE" -c "CREATE SCHEMA public AUTHORIZATION offbeat"
+$dc exec -T database pg_restore -U offbeat -d offbeat --no-owner --single-transaction --exit-on-error \
+  < ~/backups/offbeat/offbeat-YYYYMMDD-HHMMSS.dump
+$dc start server
 ```
 
 ## Configuration
