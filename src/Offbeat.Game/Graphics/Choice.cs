@@ -69,7 +69,9 @@ namespace Offbeat.Game.Graphics
 
             public Option(string label, Action select)
             {
-                AutoSizeAxes = Axes.Both;
+                // A button's height, so a row of options lines up with buttons and steppers beside it.
+                AutoSizeAxes = Axes.X;
+                Height = OffbeatButton.HEIGHT;
                 Action = select;
 
                 Children = new Drawable[]
@@ -77,13 +79,14 @@ namespace Offbeat.Game.Graphics
                     text = new SpriteText
                     {
                         Text = label,
+                        Anchor = Anchor.CentreLeft,
+                        Origin = Anchor.CentreLeft,
                         Font = OffbeatFont.Sans(OffbeatFont.BODY, FontWeight.Medium),
-                        Margin = new MarginPadding { Bottom = 8 },
                     },
                     underline = new Box
                     {
                         RelativeSizeAxes = Axes.X,
-                        Height = 1,
+                        Height = 2,
                         Anchor = Anchor.BottomLeft,
                         Origin = Anchor.BottomLeft,
                         Colour = OffbeatColours.PAPER,

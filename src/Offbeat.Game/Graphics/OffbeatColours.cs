@@ -15,6 +15,9 @@ namespace Offbeat.Game.Graphics
         /// <summary>Hairlines, dividers, inactive bars.</summary>
         public static readonly Color4 RULE = Color4Extensions.FromHex("2E2C29");
 
+        /// <summary>Outlines of controls (buttons, steppers, text boxes): a step brighter than a rule, so they read as controls.</summary>
+        public static readonly Color4 EDGE = Color4Extensions.FromHex("47433D");
+
         /// <summary>Secondary text, labels, axes.</summary>
         public static readonly Color4 MUTED = Color4Extensions.FromHex("8C867C");
 

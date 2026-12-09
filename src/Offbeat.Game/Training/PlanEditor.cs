@@ -69,7 +69,7 @@ namespace Offbeat.Game.Training
                 RelativeSizeAxes = Axes.X,
                 AutoSizeAxes = Axes.Y,
                 Direction = FillDirection.Vertical,
-                Spacing = new osuTK.Vector2(0, 20),
+                Spacing = new osuTK.Vector2(0, 28),
                 Children = new Drawable[]
                 {
                     row(name = new OffbeatTextBox { Width = 360, Height = 32, PlaceholderText = "Plan name", Text = Initial?.Name ?? string.Empty },
@@ -79,15 +79,15 @@ namespace Offbeat.Game.Training
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Vertical,
-                        Spacing = new osuTK.Vector2(0, 4),
+                        Spacing = new osuTK.Vector2(0, 12),
                         Children = new Drawable[]
                         {
-                            sessionList = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Full, Margin = new MarginPadding { Left = -16 } },
+                            sessionList = new FillFlowContainer { Width = Paragraph.MEASURE, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical },
                             new FillFlowContainer
                             {
                                 AutoSizeAxes = Axes.Both,
                                 Direction = FillDirection.Horizontal,
-                                Margin = new MarginPadding { Left = -16 },
+                                Spacing = new osuTK.Vector2(8, 0),
                                 Children = new Drawable[]
                                 {
                                     new OffbeatButton("Add a session", addSession),
@@ -98,28 +98,27 @@ namespace Offbeat.Game.Training
                         },
                     }),
                     sessionHeading = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
-                    itemList = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical, Spacing = new osuTK.Vector2(0, 2) },
+                    itemList = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical, Spacing = new osuTK.Vector2(0, 8) },
                     labelled("Add a drill", new FillFlowContainer
                     {
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Vertical,
-                        Spacing = new osuTK.Vector2(0, 12),
+                        Spacing = new osuTK.Vector2(0, 20),
                         Children = new Drawable[]
                         {
                             drill = new DrillEditor { ShowSaving = false },
                             row(labelled("Sets", sets = new NumberStepper(1, 1, TrainingPlan.MAX_SETS, 1)),
                                 labelled("UR at most", urTarget = new Choice<double>(ur_targets, 0)),
                                 labelled("Accuracy at least", accuracyTarget = new Choice<double>(accuracy_targets, 0))),
-                            new OffbeatButton("Add to this session", addItem) { X = -16 },
+                            new OffbeatButton("Add to this session", addItem),
                         },
                     }),
                     new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(16, 0),
-                        Margin = new MarginPadding { Left = -16 },
+                        Spacing = new osuTK.Vector2(8, 0),
                         Children = new Drawable[]
                         {
                             new OffbeatButton("Save the plan", () => Save(), primary: true),
@@ -239,17 +238,21 @@ namespace Offbeat.Game.Training
             for (int i = 0; i < sessions.Count; i++)
             {
                 int index = i;
-                sessionList.Add(new OffbeatButton((i == selected ? "› " : string.Empty) + sessions[i].Name, () =>
+                sessionList.Add(new ListRow(sessions[i].Name, () =>
                 {
                     selected = index;
                     show();
-                }));
+                })
+                {
+                    Selected = i == selected,
+                });
             }
 
             var session = sessions[selected];
             sessionHeading.Text = $"{session.Name}: {session.Items.Count} {(session.Items.Count == 1 ? "drill" : "drills")}";
 
             itemList.Clear();
+            itemList.Alpha = session.Items.Count > 0 ? 1 : 0; // nothing to list: no gap for it
             for (int i = 0; i < session.Items.Count; i++)
             {
                 int index = i;

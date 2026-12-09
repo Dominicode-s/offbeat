@@ -81,7 +81,7 @@ namespace Offbeat.Game.Drills
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Vertical,
-                        Spacing = new osuTK.Vector2(0, 8),
+                        Spacing = new osuTK.Vector2(0, 12),
                         Children = new Drawable[]
                         {
                             type = new Choice<int>(DrillCatalogue.TYPES.Select((t, i) => (i, t.Name)), 0),
@@ -92,14 +92,13 @@ namespace Offbeat.Game.Drills
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(4, 0),
-                        Margin = new MarginPadding { Left = -16 },
+                        Spacing = new osuTK.Vector2(8, 0),
                     }),
                     parameters = new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Vertical,
-                        Spacing = new osuTK.Vector2(0, 6),
+                        Spacing = new osuTK.Vector2(0, 8),
                     },
                     new FillFlowContainer
                     {
@@ -116,7 +115,7 @@ namespace Offbeat.Game.Drills
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(12, 0),
+                        Spacing = new osuTK.Vector2(8, 0),
                         Children = new Drawable[]
                         {
                             presetName = new OffbeatTextBox { Width = 240, Height = 32, PlaceholderText = "Preset name" },

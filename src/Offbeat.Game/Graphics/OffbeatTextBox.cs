@@ -14,8 +14,9 @@ namespace Offbeat.Game.Graphics
             BackgroundCommit = OffbeatColours.SURFACE;
             Masking = true;
             BorderThickness = 1;
-            BorderColour = OffbeatColours.RULE;
+            BorderColour = OffbeatColours.EDGE;
             CornerRadius = 2;
+            Height = OffbeatButton.HEIGHT;
 
             // Otherwise the framework sizes text (and the placeholder) to the box's height.
             FontSize = OffbeatFont.BODY;
@@ -27,7 +28,7 @@ namespace Offbeat.Game.Graphics
             Colour = OffbeatColours.MUTED,
             Anchor = Anchor.CentreLeft,
             Origin = Anchor.CentreLeft,
-            X = 8,
+            X = 10,
         };
 
         protected override Drawable GetDrawableCharacter(char c) => new SpriteText

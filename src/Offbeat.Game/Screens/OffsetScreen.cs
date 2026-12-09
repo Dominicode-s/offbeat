@@ -131,24 +131,10 @@ namespace Offbeat.Game.Screens
                                     modeDescription = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                                 },
                             }),
-                            labelled("Tempo", new FillFlowContainer
-                            {
-                                AutoSizeAxes = Axes.Both,
-                                Direction = FillDirection.Horizontal,
-                                Spacing = new osuTK.Vector2(16, 0),
-                                Children = new Drawable[]
-                                {
-                                    new OffbeatButton("−", () => changeTempo(-tempo_step)),
-                                    tempo = new SpriteText
-                                    {
-                                        Anchor = Anchor.CentreLeft,
-                                        Origin = Anchor.CentreLeft,
-                                        Font = OffbeatFont.Mono(OffbeatFont.LEAD),
-                                        Colour = OffbeatColours.PAPER,
-                                    },
-                                    new OffbeatButton("+", () => changeTempo(tempo_step)),
-                                },
-                            }),
+                            labelled("Tempo", new StepperBox(
+                                tempo = new SpriteText { Font = OffbeatFont.Mono(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
+                                () => changeTempo(-tempo_step),
+                                () => changeTempo(tempo_step))),
                             new OffbeatButton("Start", start, primary: true),
                             setupMessage = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
                         },

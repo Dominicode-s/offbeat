@@ -20,6 +20,7 @@ Dark theme first. Warm near-black rather than navy or pure black, so long sessio
 | `ink` | `#131211` | Window background |
 | `surface` | `#1B1A18` | Raised areas (play field, inputs) |
 | `rule` | `#2E2C29` | Hairlines, dividers, inactive bars |
+| `edge` | `#47433D` | Outlines of controls (buttons, steppers, text boxes) |
 | `muted` | `#8C867C` | Secondary text, labels, axes |
 | `paper` | `#ECE6DC` | Primary text |
 | `signal` | `#F2CC4B` | Accent: focus, selection, primary result |
@@ -49,6 +50,16 @@ Early and late on hit error bars are shown by position (left/right of centre), n
 - Results screens: headline figure top-left, supporting stats in a single row beneath, chart full width below that.
 - Navigation is a plain text list down the left edge; the current item has a 2 px `signal` bar beside it.
 - Screen titles sit top-left in 28 px Medium. No subtitles that restate the title.
+
+## Controls
+
+- Every control is 32 px tall (buttons, steppers, text boxes, option rows), so a row of mixed controls lines up.
+- **Buttons** have a 1 px `edge` outline and 2 px corners, and their labels are Medium weight. A button's outline starts on the content edge; never pull it left to line up its label. The one primary action on a screen is filled with `signal`, with an `ink` label. Rows of buttons are 8 px apart.
+- **Steppers** put − and + either side of the value in one outlined box, with hairlines between the parts.
+- **Options** (one of several) are plain text. The chosen one is `paper` with a 2 px underline; the rest are `muted`.
+- **Lists** (recent runs, plans, sessions) are rows on hairlines, at most 640 px wide. The hover shade reaches a little past the text, and the chosen row is Medium weight.
+- **Running text** wraps at 640 px (about 90 characters) and says one thing. A note with nothing to say takes no space.
+- **The play field** (the drill lane and its error bar) sits on one `surface` panel.
 
 ## Code
 

@@ -47,7 +47,7 @@ namespace Offbeat.Game.Drills
             {
                 AutoSizeAxes = Axes.Both,
                 Direction = FillDirection.Vertical,
-                Spacing = new osuTK.Vector2(0, 4),
+                Spacing = new osuTK.Vector2(0, 12),
                 Children = new Drawable[]
                 {
                     text(run.Completed ? run.Spec.Describe() : run.Spec.Describe() + " · stopped", OffbeatFont.LEAD, OffbeatColours.MUTED),
@@ -66,7 +66,8 @@ namespace Offbeat.Game.Drills
                 if (run.Spec is BpmLadderDrill ladder)
                     flow.Add(setTable(ladder, run));
 
-                if (analysis.OverTime.Count >= 2)
+                // Only with something to plot: a run of nothing but misses has no hit error to show.
+                if (analysis.OverTime.Count(w => w.Hits > 0) >= 2)
                 {
                     flow.Add(new FillFlowContainer
                     {

@@ -43,17 +43,14 @@ namespace Offbeat.Game.Screens
                 Spacing = new osuTK.Vector2(0, 28),
                 Children = new Drawable[]
                 {
-                    new TextFlowContainer(t =>
+                    new Paragraph(OffbeatFont.LEAD)
                     {
-                        t.Font = OffbeatFont.Sans(OffbeatFont.LEAD);
-                        t.Colour = OffbeatColours.MUTED;
-                    })
+                        Text = "Sign in with osu! to put your drills on the leaderboards. Everything else works without an account.",
+                    },
+                    new Paragraph
                     {
-                        Width = 720,
-                        AutoSizeAxes = Axes.Y,
-                        Text = "Sign in with osu! to put your drills on the leaderboards. Everything else works without an account, "
-                               + "and nothing about you is sent anywhere unless you sign in. (Offbeat does ask GitHub once a day whether "
-                               + "there's a new version; that can be turned off on the Home screen.)",
+                        Text = "Nothing about you leaves this computer unless you sign in, apart from a daily check for a new version, "
+                               + "which you can turn off on Home.",
                     },
                     new FillFlowContainer
                     {
@@ -67,7 +64,7 @@ namespace Offbeat.Game.Screens
                             {
                                 AutoSizeAxes = Axes.Both,
                                 Direction = FillDirection.Horizontal,
-                                Spacing = new osuTK.Vector2(12, 0),
+                                Spacing = new osuTK.Vector2(8, 0),
                                 Children = new Drawable[]
                                 {
                                     server = new OffbeatTextBox { Width = 360, Height = 32, PlaceholderText = "https://…" },
@@ -82,8 +79,7 @@ namespace Offbeat.Game.Screens
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(16, 0),
-                        Margin = new MarginPadding { Left = -16 },
+                        Spacing = new osuTK.Vector2(8, 0),
                         Children = new Drawable[]
                         {
                             signIn = new OffbeatButton("Sign in with osu!", () => account.SignIn(), primary: true),

@@ -58,11 +58,11 @@ namespace Offbeat.Game.Offset
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(16, 0),
+                        Spacing = new osuTK.Vector2(8, 0),
                         Alpha = 0,
                         Children = new Drawable[]
                         {
-                            nameBox = new OffbeatTextBox { Width = 280, Height = 36, PlaceholderText = "e.g. Desk keyboard + headphones" },
+                            nameBox = new OffbeatTextBox { Width = 280, PlaceholderText = "e.g. Desk keyboard + headphones" },
                             new OffbeatButton("Save", create),
                             new OffbeatButton("Cancel", hideCreate),
                         },

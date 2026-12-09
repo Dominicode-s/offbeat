@@ -127,8 +127,32 @@ namespace Offbeat.Game.Drills
                         },
                     },
                     Ghost == null ? Empty() : ghostStat = new Stat($"Racing {Ghost.Label}"),
-                    lane = new DrillLane { Alpha = IsSpeedTest ? 0 : 1 },
-                    errorBar = new HitErrorBar(windows) { Anchor = Anchor.TopCentre, Origin = Anchor.TopCentre, Alpha = IsSpeedTest ? 0 : 1 },
+                    // The play field: the lane and the error bar on one raised surface (docs/design.md keeps surface for it).
+                    new Container
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Masking = true,
+                        CornerRadius = 2,
+                        Alpha = IsSpeedTest ? 0 : 1,
+                        Children = new Drawable[]
+                        {
+                            new osu.Framework.Graphics.Shapes.Box { RelativeSizeAxes = Axes.Both, Colour = OffbeatColours.SURFACE },
+                            new FillFlowContainer
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                AutoSizeAxes = Axes.Y,
+                                Direction = FillDirection.Vertical,
+                                Padding = new MarginPadding { Horizontal = 24, Top = 16, Bottom = 32 },
+                                Spacing = new osuTK.Vector2(0, 8),
+                                Children = new Drawable[]
+                                {
+                                    lane = new DrillLane(),
+                                    errorBar = new HitErrorBar(windows) { Anchor = Anchor.TopCentre, Origin = Anchor.TopCentre },
+                                },
+                            },
+                        },
+                    },
                     status = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                 },
             };

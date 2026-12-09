@@ -28,7 +28,10 @@ namespace Offbeat.Game.Graphics
         /// <summary>UI text.</summary>
         public static FontUsage Sans(float size = BODY, FontWeight weight = FontWeight.Regular) => new FontUsage(SANS_FAMILY, size, weight.ToString());
 
-        /// <summary>Numbers that change (timings, UR, BPM, counters): fixed-width digits don't jitter.</summary>
-        public static FontUsage Mono(float size = BODY, FontWeight weight = FontWeight.Regular) => new FontUsage(MONO_FAMILY, size, weight.ToString(), fixedWidth: true);
+        /// <summary>
+        /// Numbers that change (timings, UR, BPM, counters): the face is monospaced, so digits don't jitter. Not the framework's
+        /// fixed-width mode, which spaces every character by a reference letter narrower than the bolder digits and overlaps them.
+        /// </summary>
+        public static FontUsage Mono(float size = BODY, FontWeight weight = FontWeight.Regular) => new FontUsage(MONO_FAMILY, size, weight.ToString());
     }
 }

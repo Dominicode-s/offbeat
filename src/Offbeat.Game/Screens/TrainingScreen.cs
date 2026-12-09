@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -76,6 +77,17 @@ namespace Offbeat.Game.Screens
         public Choice<bool>? KeepInTray { get; private set; }
 
         private FillFlowContainer browse = null!, planList = null!, details = null!;
+        private readonly Dictionary<string, ListRow> planRows = new Dictionary<string, ListRow>();
+
+        /// <summary>Lines that belong together: closer to each other than to the next group.</summary>
+        private static FillFlowContainer group(params Drawable[] children) => new FillFlowContainer
+        {
+            RelativeSizeAxes = Axes.X,
+            AutoSizeAxes = Axes.Y,
+            Direction = FillDirection.Vertical,
+            Spacing = new osuTK.Vector2(0, 8),
+            Children = children,
+        };
         private Container running = null!, editing = null!;
         private SpriteText current = null!, message = null!;
         private OffbeatButton startNext = null!;
@@ -106,9 +118,35 @@ namespace Offbeat.Game.Screens
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Vertical,
-                        Spacing = new osuTK.Vector2(0, 24),
+                        Spacing = new osuTK.Vector2(0, 40),
                         Children = new Drawable[]
                         {
+                            new FillFlowContainer
+                            {
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Vertical,
+                                Spacing = new osuTK.Vector2(0, 12),
+                                Children = new Drawable[]
+                                {
+                                    current = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
+                                    startNext = new OffbeatButton("Start", () => StartNext(), primary: true),
+                                },
+                            },
+                            new FillFlowContainer
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                AutoSizeAxes = Axes.Y,
+                                Direction = FillDirection.Vertical,
+                                Spacing = new osuTK.Vector2(0, 12),
+                                Children = new Drawable[]
+                                {
+                                    new SpriteText { Text = "Plans", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                                    planList = new FillFlowContainer { Width = Paragraph.MEASURE, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical },
+                                    new OffbeatButton("New plan", () => OpenEditor(null)),
+                                },
+                            },
+                            details = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical, Spacing = new osuTK.Vector2(0, 24) },
+                            message = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                             new FillFlowContainer
                             {
                                 AutoSizeAxes = Axes.Both,
@@ -116,29 +154,22 @@ namespace Offbeat.Game.Screens
                                 Spacing = new osuTK.Vector2(0, 8),
                                 Children = new Drawable[]
                                 {
-                                    current = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
-                                    startNext = new OffbeatButton("Start", () => StartNext(), primary: true) { X = -16 },
-                                },
-                            },
-                            new SpriteText { Text = "Plans", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
-                            planList = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Full, Margin = new MarginPadding { Left = -16 } },
-                            details = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical, Spacing = new osuTK.Vector2(0, 12) },
-                            message = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
-                            new SpriteText { Text = "Import a plan", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
-                            new FillFlowContainer
-                            {
-                                AutoSizeAxes = Axes.Both,
-                                Direction = FillDirection.Horizontal,
-                                Spacing = new osuTK.Vector2(8, 0),
-                                Children = new Drawable[]
-                                {
-                                    importCode = new OffbeatTextBox
+                                    new SpriteText { Text = "Import a plan", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                                    new FillFlowContainer
                                     {
-                                        Width = 420,
-                                        Height = 36,
-                                        PlaceholderText = "A share code, or a published code like ABCD-2345",
+                                        AutoSizeAxes = Axes.Both,
+                                        Direction = FillDirection.Horizontal,
+                                        Spacing = new osuTK.Vector2(8, 0),
+                                        Children = new Drawable[]
+                                        {
+                                            importCode = new OffbeatTextBox
+                                            {
+                                                Width = 420,
+                                                PlaceholderText = "A share code, or a published code like ABCD-2345",
+                                            },
+                                            new OffbeatButton("Import", () => Import(importCode.Text)),
+                                        },
                                     },
-                                    new OffbeatButton("Import", () => Import(importCode.Text)) { Anchor = Anchor.CentreLeft, Origin = Anchor.CentreLeft },
                                 },
                             },
                             reminderSettings(),
@@ -193,8 +224,7 @@ namespace Offbeat.Game.Screens
                     {
                         Width = 720,
                         AutoSizeAxes = Axes.Y,
-                        Text = "If you haven't played by then, a notification reminds you. Offbeat has to be running for that, so keep it in the tray. "
-                               + "Open it again from the tray icon.",
+                        Text = "If you haven't played by then, you get a notification. That needs Offbeat running, so keep it in the tray.",
                     },
                 },
             };
@@ -210,26 +240,23 @@ namespace Offbeat.Game.Screens
             int next = plans?.NextSession(entry.Key) ?? 0;
             bool following = plans?.ActiveKey == entry.Key;
 
-            details.Add(new SpriteText { Text = plan.Name, Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER });
-            details.Add(new TextFlowContainer(t =>
-            {
-                t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
-                t.Colour = OffbeatColours.MUTED;
-            })
-            {
-                Width = 720,
-                AutoSizeAxes = Axes.Y,
-                Text = $"{plan.Description} {plan.Sessions.Count} sessions."
-                       + (next > 0 ? $" You've done {Math.Min(next, plan.Sessions.Count)}." : string.Empty),
-            });
+            foreach (var (key, row) in planRows)
+                row.Selected = key == entry.Key;
 
             var actions = new FillFlowContainer
             {
                 AutoSizeAxes = Axes.Both,
                 Direction = FillDirection.Horizontal,
-                Spacing = new osuTK.Vector2(16, 0),
-                Margin = new MarginPadding { Left = -16 },
+                Spacing = new osuTK.Vector2(8, 0),
             };
+            details.Add(group(
+                new SpriteText { Text = plan.Name, Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
+                new Paragraph
+                {
+                    Text = $"{plan.Description} {plan.Sessions.Count} sessions."
+                           + (next > 0 ? $" You've done {Math.Min(next, plan.Sessions.Count)}." : string.Empty),
+                },
+                actions.With(a => a.Margin = new MarginPadding { Top = 4 })));
             if (!following)
                 actions.Add(new OffbeatButton("Follow this plan", () => Follow(entry)));
             actions.Add(new OffbeatButton(entry.IsStarter ? "Copy and change it" : "Change it", () => OpenEditor(entry)));
@@ -240,7 +267,6 @@ namespace Offbeat.Game.Screens
                 actions.Add(new OffbeatButton("Publish", () => Publish(entry)));
             if (next > 0)
                 actions.Add(new OffbeatButton("Start it again", () => restart(entry)));
-            details.Add(actions);
 
             bool canOverload = plans != null && CanAdjustTempo(plan);
             if (canOverload && plans != null)
@@ -252,20 +278,15 @@ namespace Offbeat.Game.Screens
                     Select(entry);
                 };
                 Overload = overload;
-                details.Add(new SpriteText { Text = "Adjust the tempo as you go", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED });
-                details.Add(overload);
-                details.Add(new TextFlowContainer(t =>
-                {
-                    t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
-                    t.Colour = OffbeatColours.MUTED;
-                })
-                {
-                    Width = 720,
-                    AutoSizeAxes = Axes.Y,
-                    Text = $"Meet every target in a session and the next is {Core.Training.Overload.STEP_BPM} BPM faster; miss one twice in a row and it's "
-                           + $"{Core.Training.Overload.STEP_BPM} BPM slower (up to {Core.Training.Overload.MAX_BPM} either way). Speed tests and ladders stay as they are. "
-                           + "Counts from when you turn it on; changing the plan's sessions starts it over.",
-                });
+                details.Add(group(
+                    new SpriteText { Text = "Adjust the tempo as you go", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                    overload,
+                    new Paragraph
+                    {
+                        Text = $"Meet every target and the next session is {Core.Training.Overload.STEP_BPM} BPM faster; miss one twice running and it's "
+                               + $"{Core.Training.Overload.STEP_BPM} BPM slower, up to {Core.Training.Overload.MAX_BPM} either way. Speed tests and ladders don't change. "
+                               + "Editing the plan's sessions starts this over.",
+                    }));
             }
             else
             {
@@ -277,9 +298,12 @@ namespace Offbeat.Game.Screens
             if (next < plan.Sessions.Count)
             {
                 var session = Core.Training.Overload.Shift(plan.Sessions[next], adjustment);
+                var sessionGroup = group();
+                details.Add(sessionGroup);
+
                 if (!session.Equals(plan.Sessions[next]))
                 {
-                    details.Add(new SpriteText
+                    sessionGroup.Add(new SpriteText
                     {
                         Text = $"Tempo {(adjustment > 0 ? "+" : "−")}{Math.Abs(adjustment).ToString(CultureInfo.InvariantCulture)} BPM from how your sessions have gone",
                         Font = OffbeatFont.Sans(OffbeatFont.BODY),
@@ -287,10 +311,10 @@ namespace Offbeat.Game.Screens
                     });
                 }
 
-                details.Add(new SpriteText { Text = $"Next: {session.Name}", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED });
+                sessionGroup.Add(new SpriteText { Text = $"Next: {session.Name}", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED });
                 foreach (var item in session.Items)
                 {
-                    details.Add(new SpriteText
+                    sessionGroup.Add(new SpriteText
                     {
                         Text = $"{item.Drill.Describe()} × {item.Sets}" + (item.Target is PlanTarget t ? $" · {t.Describe()}" : string.Empty),
                         Font = OffbeatFont.Sans(OffbeatFont.BODY),
@@ -619,13 +643,14 @@ namespace Offbeat.Game.Screens
             var all = plans?.All() ?? StarterPlans.ALL.Select(p => new PlanEntry("starter:" + p.Name, p, null)).ToList();
 
             planList.Clear();
+            planRows.Clear();
             foreach (var entry in all)
             {
                 var chosen = entry;
-                planList.Add(new OffbeatButton(entry.Plan.Name, () => Select(chosen)));
+                var row = new ListRow(entry.Plan.Name, () => Select(chosen));
+                planRows[entry.Key] = row;
+                planList.Add(row);
             }
-
-            planList.Add(new OffbeatButton("New plan", () => OpenEditor(null)));
 
             if (plans?.Active is PlanEntry active)
             {
