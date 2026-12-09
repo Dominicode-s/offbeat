@@ -25,6 +25,10 @@ services:
     build:
       context: ..
       dockerfile: src/Offbeat.Server/Dockerfile
+      # deploy/update.sh sets these from git, so /v1/version says what's running.
+      args:
+        VERSION: ${OFFBEAT_VERSION:-0.0.0}
+        COMMIT: ${OFFBEAT_COMMIT:-unknown}
     restart: unless-stopped
     depends_on:
       database:

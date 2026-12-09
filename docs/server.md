@@ -18,7 +18,38 @@ The schema migrates itself on start-up, before anything is served. Several serve
 advisory lock means only one migrates. A server older than its database refuses to start rather than run on a schema it
 doesn't know.
 
-Back up the `database` volume (or `pg_dump`) on a schedule.
+## Updating
+
+`deploy/update.sh` pulls `main`, rebuilds and restarts the server. It stamps the latest release tag and the commit into
+the image, so `GET /v1/version` says what's running.
+
+## Backups
+
+`deploy/backup.sh` dumps the database with `pg_dump` (custom format) into `~/backups/offbeat` and deletes dumps older
+than 14 days (`KEEP_DAYS`). Run it once by hand first (it creates the folder the cron line logs to), then nightly from
+the deploying user's crontab:
+
+```cron
+30 3 * * * /home/you/offbeat/deploy/backup.sh >> /home/you/backups/offbeat/backup.log 2>&1
+```
+
+The dumps sit on the same machine as the database, so they cover mistakes and corruption, not losing the disk: copy them
+elsewhere too if the leaderboards matter.
+
+To restore a dump, replacing everything in the database: stop the server (so nothing writes meanwhile), empty the schema
+(a restore only drops what the dump has, and tables from later migrations left behind would stop the server starting),
+restore in one transaction, and start the server again. It migrates anything newer on start-up.
+
+```sh
+cd ~/offbeat/deploy
+dc="docker compose -f compose.yaml --env-file .env"
+$dc stop server
+$dc exec -T database psql -U offbeat -d offbeat -v ON_ERROR_STOP=1 \
+  -c "DROP SCHEMA public CASCADE" -c "CREATE SCHEMA public AUTHORIZATION offbeat"
+$dc exec -T database pg_restore -U offbeat -d offbeat --no-owner --single-transaction --exit-on-error \
+  < ~/backups/offbeat/offbeat-YYYYMMDD-HHMMSS.dump
+$dc start server
+```
 
 ## Configuration
 
