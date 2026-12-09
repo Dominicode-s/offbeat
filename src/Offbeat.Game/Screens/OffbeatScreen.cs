@@ -41,7 +41,9 @@ namespace Offbeat.Game.Screens
                     new Container
                     {
                         RelativeSizeAxes = Axes.Both,
-                        Padding = new MarginPadding { Top = OffbeatFont.TITLE + 32 },
+                        // Starts a little left of the margin, so a list row's hover shade can reach past its text
+                        // (ListRow.BLEED) without being clipped; the body itself still starts on the margin.
+                        Padding = new MarginPadding { Top = OffbeatFont.TITLE + 32, Left = -ListRow.BLEED },
                         Child = Scroll = new OffbeatScrollContainer
                         {
                             RelativeSizeAxes = Axes.Both,
@@ -50,6 +52,7 @@ namespace Offbeat.Game.Screens
                             {
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
+                                Padding = new MarginPadding { Left = ListRow.BLEED },
                             },
                         },
                     },

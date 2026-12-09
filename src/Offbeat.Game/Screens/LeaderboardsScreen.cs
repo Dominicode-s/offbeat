@@ -46,7 +46,8 @@ namespace Offbeat.Game.Screens
         /// <summary>Makes the API client (tests swap it).</summary>
         public Func<Uri, OnlineApi> Api { get; init; } = server => new OnlineApi(server);
 
-        private FillFlowContainer drillList = null!, table = null!, paging = null!;
+        private FillFlowContainer drillList = null!, table = null!, paging = null!, headingRow = null!;
+        private OffbeatButton setServer = null!;
         private Choice<string> scope = null!;
         private SpriteText status = null!, heading = null!;
         private OffbeatButton play = null!;
@@ -83,19 +84,27 @@ namespace Offbeat.Game.Screens
                         Direction = FillDirection.Full,
                         Spacing = new osuTK.Vector2(8),
                     },
-                    new FillFlowContainer
+                    headingRow = new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(32, 0),
+                        Spacing = new osuTK.Vector2(24, 0),
+                        Alpha = 0,
                         Children = new Drawable[]
                         {
-                            heading = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
-                            play = new OffbeatButton("Play this drill", playDrill, primary: true) { Alpha = 0, Y = -8 },
+                            heading = new SpriteText
+                            {
+                                Anchor = Anchor.CentreLeft,
+                                Origin = Anchor.CentreLeft,
+                                Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium),
+                                Colour = OffbeatColours.PAPER,
+                            },
+                            play = new OffbeatButton("Play this drill", playDrill, primary: true) { Anchor = Anchor.CentreLeft, Origin = Anchor.CentreLeft, Alpha = 0 },
                         },
                     },
                     scope = new Choice<string>(scopes, "global"),
                     status = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
+                    setServer = new OffbeatButton("Go to Account", () => shell?.NavigateTo("Account")) { Alpha = 0 },
                     table = new FillFlowContainer
                     {
                         RelativeSizeAxes = Axes.X,
@@ -125,6 +134,8 @@ namespace Offbeat.Game.Screens
             if (account.Server == null)
             {
                 status.Text = "Set the server on the Account screen to see the leaderboards.";
+                scope.Hide();
+                setServer.Show();
                 return;
             }
 
@@ -140,6 +151,7 @@ namespace Offbeat.Game.Screens
             heading.Text = drill.Title + (drill.OverallDifficulty == 8 ? string.Empty : $" · OD {drill.OverallDifficulty.ToString(invariant)}")
                            + (challenge?.Drill.Id == drill.Id ? " · " + EndsIn(challenge.EndsAt) : string.Empty);
             play.Alpha = drill.TryReadSpec() != null ? 1 : 0;
+            headingRow.Show();
             refresh();
         }
 

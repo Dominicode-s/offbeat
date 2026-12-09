@@ -9,6 +9,7 @@ using Offbeat.Game.Input;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Sprites;
 using TimingClock = Offbeat.Core.Timing.Clock;
 
 namespace Offbeat.Game.Debug
@@ -91,15 +92,27 @@ namespace Offbeat.Game.Debug
                 Spacing = new osuTK.Vector2(0, 24),
                 Children = new Drawable[]
                 {
-                    startButton = new OffbeatButton("Start tap test", toggle, primary: true),
-                    status = new TextFlowContainer(t =>
-                    {
-                        t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
-                        t.Colour = OffbeatColours.MUTED;
-                    })
+                    new FillFlowContainer
                     {
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
+                        Direction = FillDirection.Vertical,
+                        Spacing = new osuTK.Vector2(0, 12),
+                        Children = new Drawable[]
+                        {
+                            new SpriteText { Text = "Tap test", Font = OffbeatFont.Sans(OffbeatFont.BODY, FontWeight.Medium), Colour = OffbeatColours.PAPER },
+                            status = new TextFlowContainer(t =>
+                            {
+                                t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
+                                t.Colour = OffbeatColours.MUTED;
+                            })
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                AutoSizeAxes = Axes.Y,
+                                LineSpacing = Paragraph.LINE_SPACING,
+                            },
+                            startButton = new OffbeatButton("Start tap test", toggle, primary: true),
+                        },
                     },
                     mean = new Stat("Mean (positive is late)", OffbeatFont.FIGURE),
                     new FillFlowContainer

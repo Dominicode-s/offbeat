@@ -72,8 +72,9 @@ namespace Offbeat.Game.Training
                 Spacing = new osuTK.Vector2(0, 28),
                 Children = new Drawable[]
                 {
-                    row(name = new OffbeatTextBox { Width = 360, Height = 32, PlaceholderText = "Plan name", Text = Initial?.Name ?? string.Empty },
-                        description = new OffbeatTextBox { Width = 520, Height = 32, PlaceholderText = "What it's for (optional)", Text = Initial?.Description ?? string.Empty }),
+                    Field.Group(
+                        Field.Row("Name", name = new OffbeatTextBox { Width = 360, PlaceholderText = "Plan name", Text = Initial?.Name ?? string.Empty }),
+                        Field.Row("About", description = new OffbeatTextBox { Width = 480, PlaceholderText = "What it's for (optional)", Text = Initial?.Description ?? string.Empty })),
                     labelled("Sessions", new FillFlowContainer
                     {
                         RelativeSizeAxes = Axes.X,
@@ -97,7 +98,7 @@ namespace Offbeat.Game.Training
                             },
                         },
                     }),
-                    sessionHeading = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
+                    sessionHeading = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium), Colour = OffbeatColours.PAPER },
                     itemList = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical, Spacing = new osuTK.Vector2(0, 8) },
                     labelled("Add a drill", new FillFlowContainer
                     {
@@ -108,10 +109,11 @@ namespace Offbeat.Game.Training
                         Children = new Drawable[]
                         {
                             drill = new DrillEditor { ShowSaving = false },
-                            row(labelled("Sets", sets = new NumberStepper(1, 1, TrainingPlan.MAX_SETS, 1)),
-                                labelled("UR at most", urTarget = new Choice<double>(ur_targets, 0)),
-                                labelled("Accuracy at least", accuracyTarget = new Choice<double>(accuracy_targets, 0))),
-                            new OffbeatButton("Add to this session", addItem),
+                            Field.Group(
+                                Field.Row("Sets", sets = new NumberStepper(1, 1, TrainingPlan.MAX_SETS, 1)),
+                                Field.Row("UR at most", urTarget = new Choice<double>(ur_targets, 0)),
+                                Field.Row("Accuracy at least", accuracyTarget = new Choice<double>(accuracy_targets, 0)),
+                                Field.Row(string.Empty, new OffbeatButton("Add to this session", addItem))),
                         },
                     }),
                     new FillFlowContainer
@@ -281,14 +283,6 @@ namespace Offbeat.Game.Training
                 });
             }
         }
-
-        private static FillFlowContainer row(params Drawable[] children) => new FillFlowContainer
-        {
-            AutoSizeAxes = Axes.Both,
-            Direction = FillDirection.Horizontal,
-            Spacing = new osuTK.Vector2(32, 0),
-            Children = children,
-        };
 
         private static FillFlowContainer labelled(string label, Drawable content) => new FillFlowContainer
         {

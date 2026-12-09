@@ -58,8 +58,14 @@ Early and late on hit error bars are shown by position (left/right of centre), n
 - **Steppers** put − and + either side of the value in one outlined box, with hairlines between the parts.
 - **Options** (one of several) are plain text. The chosen one is `paper` with a 2 px underline; the rest are `muted`.
 - **Lists** (recent runs, plans, sessions) are rows on hairlines, at most 640 px wide. The hover shade reaches a little past the text, and the chosen row is Medium weight.
-- **Running text** wraps at 640 px (about 90 characters) and says one thing. A note with nothing to say takes no space.
+- **Running text** wraps at 640 px (about 90 characters) and says one thing. A note with nothing to say takes no space. Wrapped lines get about 30% of the text size between them, rounded to whole pixels: a fractional gap puts everything below on a fractional pixel, where outlines lose an edge.
+- **Settings** are form rows (`Field`): the label in a 160 px `muted` column, the control beside it, rows 8 px apart. One screen, one layout: never mix labels above with labels beside.
+- **Notices** (`Notice`) are for things to act on: test your offset again, the database couldn't open. Body text in `paper`, marked by the wordmark's 6 px square (`signal`, or `hit-50` for a problem). Explanations that need no action stay `muted` running text.
 - **The play field** (the drill lane and its error bar) sits on one `surface` panel.
+
+## Icon
+
+The wordmark in one glyph: the "o" as a `paper` ring, with the accent square just off it, up and to the right, on an `ink` tile. `tools/icon/make_icon.py` draws `src/Offbeat.Resources/Icons/offbeat.ico` (the exe's, 16 to 256 px) and `offbeat.png` (the window's); small sizes get a heavier ring and bigger square. The tray icon (`TrayIconImage`) draws the same picture in code.
 
 ## Code
 

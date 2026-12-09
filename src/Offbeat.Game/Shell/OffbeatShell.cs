@@ -79,10 +79,13 @@ namespace Offbeat.Game.Shell
         public OffbeatScreen? CurrentScreen => stack.CurrentScreen as OffbeatScreen;
 
         /// <summary>Adds a rail destination. <paramref name="create"/> makes a fresh screen each time it's opened.</summary>
-        public void AddDestination(string title, Func<OffbeatScreen> create)
+        /// <param name="title">Its name in the rail.</param>
+        /// <param name="create">Makes the screen.</param>
+        /// <param name="startsGroup">Whether the rail sets it apart from the destinations before it.</param>
+        public void AddDestination(string title, Func<OffbeatScreen> create, bool startsGroup = false)
         {
             destinations.Add(create);
-            Rail.Add(title);
+            Rail.Add(title, startsGroup);
         }
 
         /// <summary>Goes to the destination called <paramref name="title"/>, if there is one.</summary>

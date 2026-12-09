@@ -5,5 +5,7 @@
     <EmbeddedResource Include="Samples\**\*" />
     <EmbeddedResource Include="Textures\**\*" />
     <EmbeddedResource Include="Tracks\**\*" />
+    <!-- The window icon; the .ico beside it is the exe's (Offbeat.Desktop). -->
+    <EmbeddedResource Include="Icons\offbeat.png" />
   </ItemGroup>
 </Project>

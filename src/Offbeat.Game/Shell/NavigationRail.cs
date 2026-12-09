@@ -61,10 +61,12 @@ namespace Offbeat.Game.Shell
 
         public IReadOnlyList<Item> Items => items.Children;
 
-        public void Add(string title)
+        /// <param name="title">The item's text.</param>
+        /// <param name="startsGroup">Whether to leave a gap above it, setting it apart from the items before (e.g. the tools).</param>
+        public void Add(string title, bool startsGroup = false)
         {
             int index = items.Count;
-            items.Add(new Item(title, () => Selected?.Invoke(index)));
+            items.Add(new Item(title, () => Selected?.Invoke(index)) { Margin = new MarginPadding { Top = startsGroup ? 24 : 0 } });
         }
 
         /// <summary>Marks the item at <paramref name="index"/> as current (doesn't raise <see cref="Selected"/>).</summary>

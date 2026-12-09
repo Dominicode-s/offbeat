@@ -84,14 +84,9 @@ namespace Offbeat.Game.Drills
                 }
             }
 
-            flow.Add(new TextFlowContainer(t =>
+            // A paragraph hides while empty, so a run with nothing to add leaves no gap.
+            flow.Add(new Paragraph(colour: OffbeatColours.PAPER)
             {
-                t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
-                t.Colour = OffbeatColours.PAPER;
-            })
-            {
-                Width = 720,
-                AutoSizeAxes = Axes.Y,
                 ParagraphSpacing = 0.6f,
                 Text = string.Join("\n", Notes),
             });
