@@ -18,6 +18,8 @@ namespace Offbeat.Game.Drills
         /// <summary>How far ahead notes are shown.</summary>
         public const double PREVIEW_MS = 1000;
 
+        public const float HEIGHT = 120;
+
         private const int pool_size = 64;
         private const float note_size = 28;
         private const float hit_line_x = 0.15f;
@@ -30,7 +32,7 @@ namespace Offbeat.Game.Drills
         public DrillLane()
         {
             RelativeSizeAxes = Axes.X;
-            Height = 120;
+            Height = HEIGHT;
 
             InternalChildren = new Drawable[]
             {
