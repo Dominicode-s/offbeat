@@ -434,7 +434,7 @@ namespace Offbeat.Game.Screens
             message.Text = string.Empty;
             if (editor.Problem != null)
             {
-                message.Text = editor.Problem;
+                // Already shown beside Start, in place of the drill's summary.
                 if (setup.Alpha < 1)
                     showSetup();
                 return editor.Problem;

@@ -21,6 +21,8 @@ namespace Offbeat.Game.Tests.Visual
     {
         private TempDatabase? temp;
         private ProfileStore profiles = null!;
+        private PlanStore plans = null!;
+        private RunStore runs = null!;
         private HomeScreen screen = null!;
 
         [SetUpSteps]
@@ -31,6 +33,8 @@ namespace Offbeat.Game.Tests.Visual
                 temp?.Dispose();
                 temp = new TempDatabase();
                 profiles = new ProfileStore(temp.Database);
+                plans = new PlanStore(temp.Database);
+                runs = new RunStore(temp.Database);
             });
         }
 
@@ -56,6 +60,38 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("offers a re-test", () => button("Test again")?.IsPresent == true);
         }
 
+        [Test]
+        public void TestShowsThePlanStreakAndLastDrill()
+        {
+            AddStep("follow a plan and play", () =>
+            {
+                plans.ActiveKey = plans.All()[0].Key;
+                runs.Save(Store.RunStoreTest.Played(new Core.Drills.StreamDrill { Bpm = 180, Notes = 32 }), null);
+            });
+            show();
+
+            AddAssert("the plan", () => text().Contains($"| {plans.All()[0].Plan.Name} |"));
+            AddAssert("its next session", () => screen.ChildrenOfType<Paragraph>().Any(p => p.Text.StartsWith($"Next: {plans.All()[0].Plan.Sessions[0].Name}, session 1 of ", System.StringComparison.Ordinal)));
+            AddAssert("offers it", () => button("Go to session")?.IsPresent == true);
+            AddAssert("a day's streak", () => text().Contains("| 1 day |"));
+            AddAssert("the last drill", () => text().Contains("| Stream · 180 BPM · 32 notes · alternate |"));
+        }
+
+        [Test]
+        public void TestWorksWithAnOldDatabase()
+        {
+            AddStep("old database", () =>
+            {
+                temp?.Dispose();
+                temp = new TempDatabase(path => LocalDatabase.Open(path, Migrations.ALL[..1]));
+                profiles = new ProfileStore(temp.Database);
+                plans = new PlanStore(temp.Database);
+                runs = new RunStore(temp.Database);
+            });
+            show();
+            AddAssert("still offers the way in", () => button("Find your offset")?.IsPresent == true && button("Play a drill")?.IsPresent == true);
+        }
+
         private void show()
         {
             AddStep("show home", () =>
@@ -63,7 +99,9 @@ namespace Offbeat.Game.Tests.Visual
                 Child = new TestDependencies(
                     (typeof(TimedInputPump), new TimedInputPump(NullTimedInputSource.INSTANCE)),
                     (typeof(MetronomeHost), new MetronomeHost()),
-                    (typeof(ProfileStore), profiles))
+                    (typeof(ProfileStore), profiles),
+                    (typeof(PlanStore), plans),
+                    (typeof(RunStore), runs))
                 {
                     RelativeSizeAxes = Axes.Both,
                     Child = new ScreenStack(screen = new HomeScreen()) { RelativeSizeAxes = Axes.Both },

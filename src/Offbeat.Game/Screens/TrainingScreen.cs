@@ -212,10 +212,9 @@ namespace Offbeat.Game.Screens
                 Margin = new MarginPadding { Top = 16 },
                 Children = new Drawable[]
                 {
-                    new SpriteText { Text = "Daily reminder", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
-                    ReminderHour,
-                    new SpriteText { Text = "When you close Offbeat", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
-                    KeepInTray,
+                    Field.Group(
+                        Field.Row("Daily reminder", ReminderHour),
+                        Field.Row("On closing", KeepInTray)),
                     new TextFlowContainer(t =>
                     {
                         t.Font = OffbeatFont.Sans(OffbeatFont.BODY);

@@ -61,6 +61,7 @@ namespace Offbeat.Game.Screens
         public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
 
         private SpriteText status = null!;
+        private FillFlowContainer notices = null!;
 
         [BackgroundDependencyLoader]
         private void load()
@@ -73,7 +74,7 @@ namespace Offbeat.Game.Screens
                 Spacing = new osuTK.Vector2(0, 40),
                 Children = new Drawable[]
                 {
-                    new FillFlowContainer
+                    notices = new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Vertical,
@@ -116,7 +117,7 @@ namespace Offbeat.Game.Screens
             }
 
             bool reliable = OffsetRecommendation.IsReliable(latest.MeanNanos, 60e9 / latest.Bpm);
-            string when = latest.CreatedAt.ToLocalTime().ToString("d MMM", invariant);
+            string when = TimeZoneInfo.ConvertTime(latest.CreatedAt, Zone).ToString("d MMM", invariant);
             string where = latest.Device?.Name is string device ? $" on {device}" : string.Empty;
 
             return section("Your offset",
@@ -209,7 +210,7 @@ namespace Offbeat.Game.Screens
             string result = last.Summary.Completed ? DrillResults.HeadlineFor(last.Spec, last.Summary) : "Stopped early";
             return section("Last drill",
                 line(last.Spec.Describe()),
-                new Paragraph { Width = column_width, Text = $"{result}, {last.CreatedAt.ToLocalTime().ToString("d MMM", invariant)}." },
+                new Paragraph { Width = column_width, Text = $"{result}, {TimeZoneInfo.ConvertTime(last.CreatedAt, Zone).ToString("d MMM", invariant)}." },
                 go("Drills", "Drills"));
         }
 
@@ -257,6 +258,12 @@ namespace Offbeat.Game.Screens
         protected override void Update()
         {
             base.Update();
+
+            // With nothing to act on, the notices take no room (a present but empty flow would still be spaced).
+            bool anyNotice = false;
+            foreach (var notice in notices)
+                anyNotice |= notice.Alpha > 0;
+            notices.Alpha = anyNotice ? 1 : 0;
 
             var current = metronome.Metronome;
             var state = (timedInput.IsPrecise, current == null ? 0 : current.IsReady ? 2 : 1, current?.SampleRate ?? 0);

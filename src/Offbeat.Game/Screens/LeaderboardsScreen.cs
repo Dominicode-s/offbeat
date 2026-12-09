@@ -177,6 +177,7 @@ namespace Offbeat.Game.Screens
                 if (drills.Count == 0)
                 {
                     status.Text = "No leaderboards right now (the server may be unreachable).";
+                    scope.Hide();
                     return;
                 }
 
