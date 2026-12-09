@@ -104,6 +104,13 @@ namespace Offbeat.Game.Screens
         private Notice message = null!, offsetNote = null!;
         private Paragraph offsetInfo = null!;
         private SpriteText drillSummary = null!;
+        private Maps.MapPicker mapPicker = null!;
+
+        [Resolved(CanBeNull = true)]
+        private Maps.MapImports? mapImports { get; set; }
+
+        /// <summary>Choosing a map's section (for tests).</summary>
+        public Maps.MapPicker MapPicker => mapPicker;
 
         /// <summary>The results of the last drill, while shown.</summary>
         public DrillResults? Results { get; private set; }
@@ -136,7 +143,11 @@ namespace Offbeat.Game.Screens
                                 Spacing = new osuTK.Vector2(0, 24),
                                 Children = new Drawable[]
                                 {
-                                    editor = new DrillEditor { ShowDescription = false },
+                                    editor = new DrillEditor
+                                    {
+                                        ShowDescription = false,
+                                        SourcePicker = mapPicker = new Maps.MapPicker(Maps.MapLibrary.StableSongsFolder()),
+                                    },
                                     Field.Group(
                                         Field.Row("Difficulty (OD)", od = new Choice<double>(new[] { (5.0, "5"), (6.0, "6"), (7.0, "7"), (8.0, "8"), (9.0, "9"), (10.0, "10") }, 8)),
                                         Field.Row("Metronome", metronome = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
@@ -204,6 +215,7 @@ namespace Offbeat.Game.Screens
             useOffset.Changed += _ => showOffset();
 
             showDrillSummary();
+            mapPicker.Chosen += section => editor.Load(section);
 
             // Changing anything turns a ranked drill into a practice run.
             editor.Changed += spec =>
@@ -233,6 +245,13 @@ namespace Offbeat.Game.Screens
 
             // Before anything's saved: what's already earned isn't news (only matters the very first time).
             new Progress.AchievementTracker(database, runs, store, plans).Prime();
+
+            if (mapImports != null)
+            {
+                mapImports.Requested += openDropped;
+                if (mapImports.Take() is string dropped)
+                    openDropped(dropped);
+            }
 
             if (submissions?.TakePlayRequest() is Online.RankedDrillInfo request)
             {
@@ -697,8 +716,23 @@ namespace Offbeat.Game.Screens
             drillSummary.Colour = editor.Problem == null ? OffbeatColours.PAPER : OffbeatColours.HIT_50;
         }
 
+        /// <summary>A beatmap dropped on the window: set up a Map drill and open it.</summary>
+        private void openDropped(string path)
+        {
+            mapImports?.Take();
+            if (Player is { Run: null })
+                return; // not in the middle of a drill
+
+            if (setup.Alpha < 1)
+                showSetup();
+            if (editor.Spec is not MapSectionDrill)
+                editor.Load(new MapSectionDrill());
+            _ = mapPicker.Open(path);
+        }
+
         public override bool OnExiting(ScreenExitEvent e)
         {
+            mapImports?.Requested -= openDropped;
             fetchingGhost?.Cancel();
 
             // Stop straight away: taps mustn't keep scoring on a screen that's leaving.

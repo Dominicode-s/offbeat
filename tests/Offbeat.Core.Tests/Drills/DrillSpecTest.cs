@@ -27,6 +27,7 @@ namespace Offbeat.Core.Tests.Drills
             yield return new BpmLadderDrill { Seed = 1, StartBpm = 150, StepBpm = 10, NotesPerSet = 32, MaxSets = 8 };
             yield return new GallopDrill { Seed = 1, Bpm = 175.5, Pattern = GallopPattern.Triple, Beats = 16 };
             yield return new StreamDrill { Seed = 1, Bpm = 222, Notes = 33, TapStyle = TapStyle.Any };
+            yield return new MapSectionDrill { Seed = 1, Title = "Artist - Song [Insane] · 1:02", Bpm = 180, SourceBpm = 200, Ticks = [0, 12, 24, 36, 48, 64, 80, 96], TapStyle = TapStyle.Alternate };
         }
 
         [TestCaseSource(nameof(Samples))]

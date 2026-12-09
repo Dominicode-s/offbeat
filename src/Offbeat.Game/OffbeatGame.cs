@@ -48,6 +48,7 @@ namespace Offbeat.Game
 
         private Online.Account account = null!;
         private readonly Online.Submissions submissions = new Online.Submissions();
+        private readonly Maps.MapImports mapImports = new Maps.MapImports();
 
         public OffbeatGame()
             : this(NullTimedInputSource.INSTANCE)
@@ -67,6 +68,7 @@ namespace Offbeat.Game
             dependencies.Cache(outputMonitor);
             dependencies.Cache(account = new Online.Account(Credentials) { DefaultServer = Online.Account.OFFICIAL_SERVER });
             dependencies.Cache(submissions);
+            dependencies.Cache(mapImports);
             dependencies.Cache(reminders = new Reminders.ReminderService(Tray));
             dependencies.Cache(presence = new Presence.RichPresence(PresenceSink));
             dependencies.Cache(updates = new Updates.UpdateChecker(UpdateInstaller)
@@ -103,7 +105,7 @@ namespace Offbeat.Game
             // The input pump and metronome host first: children update in order, so this frame's input events are
             // delivered before any screen's Update runs.
             reminders.InUse = () => host.IsActive.Value || shell.InputLocked;
-            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, reminders, presence, updates, shell = new OffbeatShell() };
+            Children = new Drawable[] { timedInput, metronome, outputMonitor, account, submissions, mapImports, reminders, presence, updates, shell = new OffbeatShell() };
             presence.Shell = shell;
             shell.AddDestination("Home", () => new HomeScreen());
             shell.AddDestination("Offset", () => new OffsetScreen());
@@ -120,6 +122,9 @@ namespace Offbeat.Game
         {
             base.LoadComplete();
 
+            // A beatmap dropped on the window opens on the Drills screen, ready to pick a stream from.
+            Host.Window?.DragDrop += onDragDrop;
+
             // The window and taskbar icon (the exe carries the same picture as its own icon).
             using (var icon = Resources.GetStream("Icons/offbeat.png"))
             {
@@ -129,6 +134,23 @@ namespace Offbeat.Game
 
             shell.Navigate(Math.Max(0, shell.Rail.Items.ToList().FindIndex(i => string.Equals(i.Title, InitialScreen, StringComparison.OrdinalIgnoreCase))));
         }
+
+        /// <summary>A file dropped on the window (from the window's thread: handled on the update thread).</summary>
+        private void onDragDrop(string path) => Schedule(() =>
+        {
+            if (!Maps.MapImports.IsBeatmap(path) || shell.InputLocked)
+                return;
+
+            // Mid-way through a plan, the map is for that plan: going to Drills would throw the edits away.
+            if (shell.CurrentScreen is TrainingScreen { Editor: Training.PlanEditor editor })
+            {
+                editor.OpenMap(path);
+                return;
+            }
+
+            mapImports.Request(path);
+            shell.NavigateTo("Drills");
+        });
 
         protected override void LoadAsyncComplete()
         {
@@ -179,6 +201,7 @@ namespace Offbeat.Game
 
         protected override void Dispose(bool isDisposing)
         {
+            Host?.Window?.DragDrop -= onDragDrop;
             base.Dispose(isDisposing);
             database?.Dispose();
         }

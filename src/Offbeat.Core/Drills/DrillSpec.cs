@@ -42,6 +42,7 @@ namespace Offbeat.Core.Drills
     [JsonDerivedType(typeof(RhythmDrill), "rhythm")]
     [JsonDerivedType(typeof(GallopDrill), "gallop")]
     [JsonDerivedType(typeof(BpmLadderDrill), "bpm-ladder")]
+    [JsonDerivedType(typeof(MapSectionDrill), "map-section")]
     public abstract record DrillSpec
     {
         /// <summary>The newest generator version: what new specs are made with.</summary>

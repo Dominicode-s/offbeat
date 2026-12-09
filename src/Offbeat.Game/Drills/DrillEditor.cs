@@ -22,7 +22,8 @@ namespace Offbeat.Game.Drills
 
         private Choice<int> type = null!;
         private SpriteText explanation = null!, description = null!, problem = null!, saveMessage = null!;
-        private FillFlowContainer presetRow = null!, parameters = null!, saving = null!, descriptionGroup = null!;
+        private FillFlowContainer presetRow = null!, parameters = null!, saving = null!, descriptionGroup = null!, presetsField = null!;
+        private Container sourceSlot = null!;
         private OffbeatTextBox presetName = null!;
         private OffbeatButton saveButton = null!, deleteButton = null!;
         private DrillPreset? loadedPreset;
@@ -61,6 +62,12 @@ namespace Offbeat.Game.Drills
         /// </summary>
         public bool ShowDescription { get; init; } = true;
 
+        /// <summary>
+        /// Where the source of a chosen drill (<see cref="DrillType.IsChosen"/>: a map) is picked, shown under the type's
+        /// explanation while that type is set up.
+        /// </summary>
+        public Drawable? SourcePicker { get; init; }
+
         /// <summary>Why the drill as set can't be played, or null if it can.</summary>
         public string? Problem { get; private set; }
 
@@ -92,8 +99,10 @@ namespace Offbeat.Game.Drills
                             explanation = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                         },
                     },
+                    // Where a chosen drill's source is picked (a map), shown only for those types.
+                    sourceSlot = new Container { AutoSizeAxes = Axes.Both, Alpha = 0, Child = SourcePicker ?? Empty() },
                     Field.Group(
-                        Field.Row("Presets", presetRow = new FillFlowContainer
+                        presetsField = Field.Row("Presets", presetRow = new FillFlowContainer
                         {
                             AutoSizeAxes = Axes.Both,
                             Direction = FillDirection.Horizontal,
@@ -234,6 +243,7 @@ namespace Offbeat.Game.Drills
                 }
 
                 explanation.Text = drillType.Explanation;
+                sourceSlot.Alpha = drillType.IsChosen ? 1 : 0;
                 buildParameters(drillType);
                 rebuildPresets();
             }
@@ -331,6 +341,9 @@ namespace Offbeat.Game.Drills
             }
 
             presetRow.Clear();
+
+            // A type with none (a map, before any are saved) shows no empty row.
+            presetsField.Alpha = all.Count > 0 ? 1 : 0;
             foreach (var (name, spec) in all)
             {
                 var chosen = spec;

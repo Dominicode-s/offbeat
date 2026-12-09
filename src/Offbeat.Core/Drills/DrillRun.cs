@@ -44,6 +44,7 @@ namespace Offbeat.Core.Drills
             RhythmDrill r => r.Bpm,
             GallopDrill g => g.Bpm,
             BpmLadderDrill l => l.SetBpm(set),
+            MapSectionDrill m => m.Bpm,
             _ => 120,
         };
 

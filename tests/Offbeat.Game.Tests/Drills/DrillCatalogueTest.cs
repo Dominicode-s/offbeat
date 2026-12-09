@@ -15,7 +15,11 @@ namespace Offbeat.Game.Tests.Drills
         [TestCaseSource(nameof(Types))]
         public void TestDefaultsAndPresetsAreValid(DrillType type)
         {
-            Assert.DoesNotThrow(() => type.Default.Validate());
+            // A chosen drill (a map's section) can't be played until something's chosen.
+            if (type.IsChosen)
+                Assert.Throws<System.ArgumentException>(() => type.Default.Validate());
+            else
+                Assert.DoesNotThrow(() => type.Default.Validate());
             Assert.That(DrillCatalogue.TypeOf(type.Default), Is.SameAs(type));
 
             foreach (var (name, spec) in type.Presets)

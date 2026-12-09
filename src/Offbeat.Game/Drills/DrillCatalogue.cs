@@ -31,7 +31,14 @@ namespace Offbeat.Game.Drills
         : DrillParameter(Label);
 
     /// <summary>A kind of drill: what it's for, its settings and some ready-made versions.</summary>
-    public sealed record DrillType(string Name, string Explanation, DrillSpec Default, IReadOnlyList<DrillParameter> Parameters, IReadOnlyList<(string Name, DrillSpec Spec)> Presets);
+    public sealed record DrillType(string Name, string Explanation, DrillSpec Default, IReadOnlyList<DrillParameter> Parameters, IReadOnlyList<(string Name, DrillSpec Spec)> Presets)
+    {
+        /// <summary>
+        /// Whether the drill comes from something the player chooses (a map), so <see cref="Default"/> is only a
+        /// placeholder that can't be played until they do.
+        /// </summary>
+        public bool IsChosen { get; init; }
+    }
 
     /// <summary>Every kind of drill Offbeat has, for the library.</summary>
     public static class DrillCatalogue
@@ -213,6 +220,19 @@ namespace Offbeat.Game.Drills
                     ("From 150, +10", new BpmLadderDrill { StartBpm = 150, StepBpm = 10, NotesPerSet = 64, MaxSets = 10 }),
                     ("From 180, +5", new BpmLadderDrill { StartBpm = 180, StepBpm = 5, NotesPerSet = 64, MaxSets = 12 }),
                 }),
+            new DrillType(
+                "Map",
+                "A stream from a real beatmap, at its own tempo, or slower while you learn it.",
+                new MapSectionDrill(),
+                new DrillParameter[]
+                {
+                    bpm<MapSectionDrill>("Tempo", s => s.Bpm, (s, v) => s with { Bpm = v }),
+                    option<MapSectionDrill>("Tapping", tap_styles, s => (int)s.TapStyle, (s, v) => s with { TapStyle = (TapStyle)v }),
+                },
+                Array.Empty<(string, DrillSpec)>())
+            {
+                IsChosen = true,
+            },
         };
 
         /// <summary>The type a spec is.</summary>
