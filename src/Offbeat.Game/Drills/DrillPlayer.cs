@@ -244,6 +244,7 @@ namespace Offbeat.Game.Drills
             errorBar.Clear();
             recentDrift.Clear();
             showDrift();
+            progress.Width = 0; // a ladder's next set starts from nothing, not from the last set's full line
 
             metronome!.BeatVolume = 1; // the count-in always clicks
             metronome.Start(DrillRun.MetronomeBpm(Spec, index), lead_in, accentEvery: 4);
