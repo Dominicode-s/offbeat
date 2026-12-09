@@ -2,7 +2,6 @@ using System;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
-using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Events;
 
 namespace Offbeat.Game.Graphics
@@ -34,39 +33,49 @@ namespace Offbeat.Game.Graphics
                 Direction = FillDirection.Horizontal,
                 Children = new Drawable[]
                 {
-                    new Step("−", decrease),
+                    new StepButton("−", decrease),
                     divider(),
                     new Container { Width = valueWidth, RelativeSizeAxes = Axes.Y, Child = value },
                     divider(),
-                    new Step("+", increase),
+                    new StepButton("+", increase),
                 },
             });
         }
 
         private static Box divider() => new Box { Width = 1, RelativeSizeAxes = Axes.Y, Colour = OffbeatColours.EDGE };
 
-        private partial class Step : ClickableContainer
+        /// <summary>The − or + button.</summary>
+        public partial class StepButton : ClickableContainer
         {
             private readonly Box background;
 
-            public Step(string text, Action action)
+            /// <summary>"−" or "+".</summary>
+            public string Symbol { get; }
+
+            public StepButton(string text, Action action)
             {
+                Symbol = text;
                 Action = action;
                 Width = OffbeatButton.HEIGHT;
                 RelativeSizeAxes = Axes.Y;
                 Children = new Drawable[]
                 {
                     background = new Box { RelativeSizeAxes = Axes.Both, Colour = OffbeatColours.SURFACE, Alpha = 0 },
-                    new SpriteText
-                    {
-                        Text = text,
-                        Anchor = Anchor.Centre,
-                        Origin = Anchor.Centre,
-                        Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium),
-                        Colour = OffbeatColours.PAPER,
-                    },
+                    // Drawn, not typed: glyphs for − and + sit at different heights in the font.
+                    bar(10, 2),
                 };
+
+                if (text == "+")
+                    AddInternal(bar(2, 10));
             }
+
+            private static Box bar(float width, float height) => new Box
+            {
+                Size = new osuTK.Vector2(width, height),
+                Anchor = Anchor.Centre,
+                Origin = Anchor.Centre,
+                Colour = OffbeatColours.PAPER,
+            };
 
             protected override bool OnHover(HoverEvent e)
             {

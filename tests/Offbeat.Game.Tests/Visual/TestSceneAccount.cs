@@ -1,6 +1,8 @@
 using System;
+using System.Linq;
 using System.Net;
 using NUnit.Framework;
+using Offbeat.Game.Graphics;
 using Offbeat.Game.Online;
 using Offbeat.Game.Screens;
 using Offbeat.Game.Store;
@@ -8,6 +10,7 @@ using Offbeat.Game.Tests.Online;
 using Offbeat.Game.Tests.Store;
 using osu.Framework.Graphics;
 using osu.Framework.Screens;
+using osu.Framework.Testing;
 
 namespace Offbeat.Game.Tests.Visual
 {
@@ -22,13 +25,13 @@ namespace Offbeat.Game.Tests.Visual
         private Account account = null!;
         private AccountScreen screen = null!;
 
-        private void show(Action<LocalDatabase>? before = null) => AddStep("show account", () =>
+        private void show(Action<LocalDatabase>? before = null, string? defaultServer = null) => AddStep("show account", () =>
         {
             temp?.Dispose();
             temp = new TempDatabase();
             before?.Invoke(temp.Database);
             server ??= new FakeServer();
-            account = new Account(credentials, uri => new OnlineApi(uri, server));
+            account = new Account(credentials, uri => new OnlineApi(uri, server)) { DefaultServer = defaultServer };
 
             Child = new TestDependencies((typeof(LocalDatabase), temp.Database), (typeof(Account), account))
             {
@@ -67,6 +70,19 @@ namespace Offbeat.Game.Tests.Visual
             AddStep("sign out", () => account.SignOut());
             AddAssert("signed out", () => account.State.Value == AccountState.SignedOut && credentials.Read(key) == null);
             AddUntilStep("told the server", () => server.SignOuts == 1);
+        }
+
+        [Test]
+        public void TestDefaultServer()
+        {
+            show(defaultServer: "https://official.test/");
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddAssert("used when none is set", () => account.Server == new Uri("https://official.test/"));
+            AddAssert("shown in the box", () => screen.ChildrenOfType<OffbeatTextBox>().Any(b => b.Text == "https://official.test/"));
+
+            show(db => db.SetSetting(Account.SERVER_SETTING, "https://mine.test/"), defaultServer: "https://official.test/");
+            AddUntilStep("loaded", () => screen.IsLoaded);
+            AddAssert("the player's own wins", () => account.Server == new Uri("https://mine.test/"));
         }
 
         [Test]

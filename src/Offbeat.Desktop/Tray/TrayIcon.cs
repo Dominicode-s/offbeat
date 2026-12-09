@@ -307,35 +307,78 @@ namespace Offbeat.Desktop.Tray
         }
     }
 
-    /// <summary>The tray icon's picture: the accent-coloured disc with a beat knocked out off-centre.</summary>
+    /// <summary>
+    /// The tray icon's picture: the app icon at its small size (tools/icon/make_icon.py draws the same), the wordmark's
+    /// "o" as a ring with its accent square just off it, on an ink tile.
+    /// </summary>
     internal static class TrayIconImage
     {
         public const int SIZE = 32;
+
+        private const int samples = 4; // per axis, for antialiasing
+
+        private static readonly (byte R, byte G, byte B) ink = (0x13, 0x12, 0x11);
+        private static readonly (byte R, byte G, byte B) paper = (0xEC, 0xE6, 0xDC);
+        private static readonly (byte R, byte G, byte B) signal = (0xF2, 0xCC, 0x4B);
 
         /// <summary>32-bit BGRA pixels, top row first.</summary>
         public static byte[] Pixels()
         {
             var pixels = new byte[SIZE * SIZE * 4];
-            const double cx = 15.5, cy = 15.5, radius = 14.5, hole_x = 20.5, hole_y = 11.5, hole_radius = 4.5;
 
             for (int y = 0; y < SIZE; y++)
             {
                 for (int x = 0; x < SIZE; x++)
                 {
-                    // Coverage with a one-pixel soft edge, for antialiasing.
-                    double disc = Math.Clamp(radius - Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) + 0.5, 0, 1);
-                    double hole = Math.Clamp(hole_radius - Math.Sqrt((x - hole_x) * (x - hole_x) + (y - hole_y) * (y - hole_y)) + 0.5, 0, 1);
-                    double alpha = disc * (1 - hole);
+                    double a = 0, r = 0, g = 0, b = 0;
+
+                    for (int sy = 0; sy < samples; sy++)
+                    {
+                        for (int sx = 0; sx < samples; sx++)
+                        {
+                            if (colourAt(x + (sx + 0.5) / samples, y + (sy + 0.5) / samples) is not { } c)
+                                continue;
+
+                            a++;
+                            r += c.R;
+                            g += c.G;
+                            b += c.B;
+                        }
+                    }
 
                     int i = (y * SIZE + x) * 4;
-                    pixels[i] = 0x4B; // B
-                    pixels[i + 1] = 0xCC; // G
-                    pixels[i + 2] = 0xF2; // R
-                    pixels[i + 3] = (byte)Math.Round(alpha * 255);
+                    if (a > 0)
+                    {
+                        pixels[i] = (byte)Math.Round(b / a);
+                        pixels[i + 1] = (byte)Math.Round(g / a);
+                        pixels[i + 2] = (byte)Math.Round(r / a);
+                    }
+
+                    pixels[i + 3] = (byte)Math.Round(a / (samples * samples) * 255);
                 }
             }
 
             return pixels;
+        }
+
+        private static (byte R, byte G, byte B)? colourAt(double x, double y)
+        {
+            if (!insideTile(x, y))
+                return null;
+
+            if (x >= 22.5 && x < 28.5 && y >= 4 && y < 10)
+                return signal;
+
+            double distance = Math.Sqrt((x - 15) * (x - 15) + (y - 17.5) * (y - 17.5));
+            return distance <= 9.5 && distance >= 5.5 ? paper : ink;
+        }
+
+        /// <summary>The whole square with its corners rounded off (radius 5).</summary>
+        private static bool insideTile(double x, double y)
+        {
+            const double radius = 5;
+            double cx = Math.Clamp(x, radius, SIZE - radius), cy = Math.Clamp(y, radius, SIZE - radius);
+            return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= radius * radius;
         }
     }
 }

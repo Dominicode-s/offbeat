@@ -44,6 +44,7 @@ namespace Offbeat.Game.Screens
         public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
 
         private FillFlowContainer drillList = null!, drillCharts = null!;
+        private readonly Dictionary<DrillSpec, ListRow> drillRows = new Dictionary<DrillSpec, ListRow>();
         private Container ladderChart = null!, offsetChart = null!, practice = null!;
         private FillFlowContainer achievements = null!;
 
@@ -97,10 +98,9 @@ namespace Offbeat.Game.Screens
                         {
                             drillList = new FillFlowContainer
                             {
-                                RelativeSizeAxes = Axes.X,
+                                Width = Paragraph.MEASURE,
                                 AutoSizeAxes = Axes.Y,
-                                Direction = FillDirection.Full,
-                                Spacing = new osuTK.Vector2(8),
+                                Direction = FillDirection.Vertical,
                             },
                             drillCharts = new FillFlowContainer
                             {
@@ -157,8 +157,11 @@ namespace Offbeat.Game.Screens
             Selected = spec ?? throw new ArgumentNullException(nameof(spec));
             drillCharts.Clear();
 
+            foreach (var (key, row) in drillRows)
+                row.Selected = key == spec;
+
             var history = safely(() => runs?.History(spec), Array.Empty<StoredRun>())!;
-            drillCharts.Add(new SpriteText { Text = spec.Describe(), Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER });
+            drillCharts.Add(new SpriteText { Text = spec.Describe(), Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium), Colour = OffbeatColours.PAPER });
 
             switch (spec)
             {
@@ -243,6 +246,7 @@ namespace Offbeat.Game.Screens
                         {
                             RelativeSizeAxes = Axes.X,
                             AutoSizeAxes = Axes.Y,
+                            LineSpacing = Paragraph.LineSpacingFor(OffbeatFont.LABEL),
                             Text = detail,
                         },
                     },
@@ -304,6 +308,7 @@ namespace Offbeat.Game.Screens
         {
             var played = safely(() => runs?.Drills(), Array.Empty<(DrillSpec, int)>())!;
             drillList.Clear();
+            drillRows.Clear();
 
             if (played.Count == 0)
             {
@@ -314,7 +319,9 @@ namespace Offbeat.Game.Screens
             foreach (var (spec, count) in played.Take(drills_listed))
             {
                 var chosen = spec;
-                drillList.Add(new OffbeatButton($"{spec.Describe()} ({count.ToString(invariant)})", () => Select(chosen)));
+                var row = new ListRow($"{spec.Describe()} · {count.ToString(invariant)} {(count == 1 ? "run" : "runs")}", () => Select(chosen));
+                drillRows[spec] = row;
+                drillList.Add(row);
             }
 
             Select(played[0].Spec);

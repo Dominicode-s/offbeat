@@ -17,14 +17,12 @@ namespace Offbeat.Game.Drills
     /// </summary>
     public partial class DrillEditor : CompositeDrawable
     {
-        private const float label_width = 160;
-
         [Resolved(CanBeNull = true)]
         private PresetStore? presets { get; set; }
 
         private Choice<int> type = null!;
         private SpriteText explanation = null!, description = null!, problem = null!, saveMessage = null!;
-        private FillFlowContainer presetRow = null!, parameters = null!, saving = null!;
+        private FillFlowContainer presetRow = null!, parameters = null!, saving = null!, descriptionGroup = null!;
         private OffbeatTextBox presetName = null!;
         private OffbeatButton saveButton = null!, deleteButton = null!;
         private DrillPreset? loadedPreset;
@@ -57,6 +55,12 @@ namespace Offbeat.Game.Drills
         /// <summary>Whether to offer saving presets (off when the editor is part of something else, like the plan editor).</summary>
         public bool ShowSaving { get; init; } = true;
 
+        /// <summary>
+        /// Whether to show the drill's one-line description and any problem under the settings (off when the screen shows
+        /// them itself, next to its Start button).
+        /// </summary>
+        public bool ShowDescription { get; init; } = true;
+
         /// <summary>Why the drill as set can't be played, or null if it can.</summary>
         public string? Problem { get; private set; }
 
@@ -74,7 +78,7 @@ namespace Offbeat.Game.Drills
                 RelativeSizeAxes = Axes.X,
                 AutoSizeAxes = Axes.Y,
                 Direction = FillDirection.Vertical,
-                Spacing = new osuTK.Vector2(0, 20),
+                Spacing = new osuTK.Vector2(0, 24),
                 Children = new Drawable[]
                 {
                     new FillFlowContainer
@@ -88,19 +92,39 @@ namespace Offbeat.Game.Drills
                             explanation = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                         },
                     },
-                    row("Presets", presetRow = new FillFlowContainer
-                    {
-                        AutoSizeAxes = Axes.Both,
-                        Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(8, 0),
-                    }),
-                    parameters = new FillFlowContainer
-                    {
-                        AutoSizeAxes = Axes.Both,
-                        Direction = FillDirection.Vertical,
-                        Spacing = new osuTK.Vector2(0, 8),
-                    },
-                    new FillFlowContainer
+                    Field.Group(
+                        Field.Row("Presets", presetRow = new FillFlowContainer
+                        {
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Horizontal,
+                            Spacing = new osuTK.Vector2(8, 0),
+                        }),
+                        parameters = new FillFlowContainer
+                        {
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Vertical,
+                            Spacing = new osuTK.Vector2(0, Field.ROW_SPACING),
+                        },
+                        saving = Field.Row("Save as", new FillFlowContainer
+                        {
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Horizontal,
+                            Spacing = new osuTK.Vector2(8, 0),
+                            Children = new Drawable[]
+                            {
+                                presetName = new OffbeatTextBox { Width = 240, PlaceholderText = "Preset name" },
+                                saveButton = new OffbeatButton("Save preset", () => SavePreset(presetName.Text)),
+                                deleteButton = new OffbeatButton("Delete preset", () => DeleteLoadedPreset()) { Alpha = 0 },
+                                saveMessage = new SpriteText
+                                {
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    Font = OffbeatFont.Sans(OffbeatFont.BODY),
+                                    Colour = OffbeatColours.MUTED,
+                                },
+                            },
+                        })),
+                    descriptionGroup = new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Vertical,
@@ -111,27 +135,11 @@ namespace Offbeat.Game.Drills
                             problem = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.HIT_50 },
                         },
                     },
-                    saving = new FillFlowContainer
-                    {
-                        AutoSizeAxes = Axes.Both,
-                        Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(8, 0),
-                        Children = new Drawable[]
-                        {
-                            presetName = new OffbeatTextBox { Width = 240, Height = 32, PlaceholderText = "Preset name" },
-                            saveButton = new OffbeatButton("Save as preset", () => SavePreset(presetName.Text)),
-                            deleteButton = new OffbeatButton("Delete preset", () => DeleteLoadedPreset()) { Alpha = 0 },
-                            saveMessage = new SpriteText
-                            {
-                                Anchor = Anchor.CentreLeft,
-                                Origin = Anchor.CentreLeft,
-                                Font = OffbeatFont.Sans(OffbeatFont.BODY),
-                                Colour = OffbeatColours.MUTED,
-                            },
-                        },
-                    },
                 },
             };
+
+            if (!ShowDescription)
+                descriptionGroup.Hide();
 
             if (presets?.IsAvailable != true || !ShowSaving)
                 saving.Hide();
@@ -301,7 +309,7 @@ namespace Offbeat.Game.Drills
                         continue;
                 }
 
-                parameters.Add(row(parameter.Label, control));
+                parameters.Add(Field.Row(parameter.Label, control));
             }
         }
 
@@ -334,27 +342,5 @@ namespace Offbeat.Game.Drills
                 }));
             }
         }
-
-        private static FillFlowContainer row(string label, Drawable control) => new FillFlowContainer
-        {
-            AutoSizeAxes = Axes.Both,
-            Direction = FillDirection.Horizontal,
-            Children = new[]
-            {
-                new Container
-                {
-                    Width = label_width,
-                    AutoSizeAxes = Axes.Y,
-                    Anchor = Anchor.CentreLeft,
-                    Origin = Anchor.CentreLeft,
-                    Child = new SpriteText { Text = label, Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
-                },
-                control.With(c =>
-                {
-                    c.Anchor = Anchor.CentreLeft;
-                    c.Origin = Anchor.CentreLeft;
-                }),
-            },
-        };
     }
 }

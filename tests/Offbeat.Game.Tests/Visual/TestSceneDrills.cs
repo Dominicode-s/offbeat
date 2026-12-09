@@ -95,6 +95,14 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("describes the stream", () => text(screen).Contains("Stream · 180 BPM · 128 notes · alternate"));
             AddAssert("explains the keys", () => screen.ChildrenOfType<Paragraph>().Any(p => p.Text == "Tap with Z X or the mouse buttons."));
 
+            AddStep("set a drill that can't be played", () => screen.Editor.Load(new StreamDrill { Bpm = 5, Notes = 128 }));
+            AddAssert("can't be played", () => screen.Editor.Problem != null);
+            AddAssert("says why beside Start, once", () => shownTimes(screen, screen.Editor.Problem!) == 1);
+            AddAssert("in place of the summary", () => shownTimes(screen, "Stream · 5 BPM · 128 notes · alternate") == 0);
+            AddAssert("refused", () => screen.StartDrill(new StreamDrill { Bpm = 5, Notes = 128 }) == screen.Editor.Problem);
+            AddAssert("still said once", () => shownTimes(screen, screen.Editor.Problem!) == 1);
+            AddStep("back to a playable drill", () => screen.Editor.Load(new StreamDrill { Bpm = 180, Notes = 128 }));
+
             foreach (var type in DrillCatalogue.TYPES)
                 AddAssert($"{type.Name} refused", () => screen.StartDrill(type.Default)?.Contains("Precise input") == true);
 
@@ -276,6 +284,19 @@ namespace Offbeat.Game.Tests.Visual
                 temp.Dispose();
             });
         }
+
+        /// <summary>How many times <paramref name="line"/> is on screen: the text and every container up to the root shown.</summary>
+        private static int shownTimes(Drawable root, string line) => root.ChildrenOfType<SpriteText>().Count(t =>
+        {
+            if (t.Text.ToString() != line)
+                return false;
+            for (Drawable? d = t; d != null && d != root; d = d.Parent)
+            {
+                if (d.Alpha <= 0)
+                    return false;
+            }
+            return true;
+        });
 
         private static string text(Drawable root) =>
             "| " + string.Join(" | ", root.ChildrenOfType<SpriteText>().Where(t => t.Alpha > 0).Select(t => t.Text.ToString())) + " |";

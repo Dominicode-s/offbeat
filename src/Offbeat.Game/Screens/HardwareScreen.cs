@@ -369,7 +369,8 @@ namespace Offbeat.Game.Screens
                 t.Colour = OffbeatColours.MUTED;
             })
             {
-                Width = 720,
+                Width = Paragraph.MEASURE,
+                LineSpacing = Paragraph.LINE_SPACING,
                 AutoSizeAxes = Axes.Y,
                 Text = explanation,
             });

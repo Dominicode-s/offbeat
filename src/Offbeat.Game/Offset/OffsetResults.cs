@@ -114,7 +114,8 @@ namespace Offbeat.Game.Offset
                         t.Colour = OffbeatColours.MUTED;
                     })
                     {
-                        Width = 720,
+                        Width = Paragraph.MEASURE,
+                        LineSpacing = Paragraph.LINE_SPACING,
                         AutoSizeAxes = Axes.Y,
                         Text = string.Join("\n\n", Notes),
                     },

@@ -1,17 +1,33 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using Offbeat.Core.Scoring;
+using Offbeat.Core.Training;
 using Offbeat.Game.Audio;
+using Offbeat.Game.Drills;
 using Offbeat.Game.Graphics;
 using Offbeat.Game.Input;
 using Offbeat.Game.Offset;
+using Offbeat.Game.Shell;
 using Offbeat.Game.Store;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Logging;
 
 namespace Offbeat.Game.Screens
 {
+    /// <summary>
+    /// Where you are: your offset, the next session of the plan you follow, your streak and your last drill, each with the
+    /// way in to it. Anything that needs doing (test again, an update) sits above.
+    /// </summary>
     public partial class HomeScreen : OffbeatScreen
     {
+        private const float column_width = 420;
+
+        private static readonly CultureInfo invariant = CultureInfo.InvariantCulture;
+
         public override string Title => "Home";
 
         [Resolved]
@@ -23,54 +39,218 @@ namespace Offbeat.Game.Screens
         [Resolved(CanBeNull = true)]
         private LocalDatabase? database { get; set; }
 
+        [Resolved(CanBeNull = true)]
+        private ProfileStore? profiles { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private PlanStore? plans { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private RunStore? runs { get; set; }
+
+        [Resolved(CanBeNull = true)]
+        private OffbeatShell? shell { get; set; }
+
         /// <summary>The audio-output re-test reminder.</summary>
         public RetestReminder Reminder { get; private set; } = null!;
 
-        private Stat inputStat = null!;
-        private Stat audioStat = null!;
+        /// <summary>The time zone days are counted in (for tests).</summary>
+        public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Local;
+
+        /// <summary>Now (for tests).</summary>
+        public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
+
+        private SpriteText status = null!;
+        private FillFlowContainer notices = null!;
 
         [BackgroundDependencyLoader]
         private void load()
         {
             Body.Child = new FillFlowContainer
             {
-                AutoSizeAxes = Axes.Both,
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
                 Direction = FillDirection.Vertical,
                 Spacing = new osuTK.Vector2(0, 40),
                 Children = new Drawable[]
                 {
-                    new SpriteText
+                    notices = new FillFlowContainer
                     {
-                        Text = "Find your offset, then train your timing.",
-                        Font = OffbeatFont.Sans(OffbeatFont.LEAD),
-                        Colour = OffbeatColours.MUTED,
+                        AutoSizeAxes = Axes.Both,
+                        Direction = FillDirection.Vertical,
+                        Spacing = new osuTK.Vector2(0, 12),
+                        Children = new Drawable[]
+                        {
+                            Reminder = new RetestReminder(),
+                            new Notice(OffbeatColours.HIT_50) { Text = database?.Problem ?? string.Empty },
+                            new Updates.UpdatePanel(),
+                        },
                     },
                     new FillFlowContainer
                     {
-                        AutoSizeAxes = Axes.Both,
-                        Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(64, 0),
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Direction = FillDirection.Full,
+                        Spacing = new osuTK.Vector2(64, 48),
                         Children = new Drawable[]
                         {
-                            inputStat = new Stat("Input"),
-                            audioStat = new Stat("Audio clock"),
+                            offsetSection(),
+                            planSection(),
+                            practiceSection(),
+                            lastDrillSection(),
                         },
                     },
-                    Reminder = new RetestReminder(),
-                    new Updates.UpdatePanel(),
-                    new TextFlowContainer(t =>
-                    {
-                        t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
-                        t.Colour = OffbeatColours.HIT_50;
-                    })
-                    {
-                        Width = 640,
-                        AutoSizeAxes = Axes.Y,
-                        Text = database?.Problem ?? string.Empty,
-                        Alpha = database?.Problem == null ? 0 : 1,
-                    },
+                    status = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
                 },
             };
+        }
+
+        private FillFlowContainer offsetSection()
+        {
+            var latest = safely(() => profiles?.IsAvailable == true ? profiles.LatestAudioResult(profiles.Current()) : null);
+
+            if (latest == null)
+            {
+                return section("Your offset",
+                    new Paragraph { Width = column_width, Text = "Tap along to a beat for a minute to find the offset to set in osu!." },
+                    go("Find your offset", "Offset", primary: true));
+            }
+
+            bool reliable = OffsetRecommendation.IsReliable(latest.MeanNanos, 60e9 / latest.Bpm);
+            string when = TimeZoneInfo.ConvertTime(latest.CreatedAt, Zone).ToString("d MMM", invariant);
+            string where = latest.Device?.Name is string device ? $" on {device}" : string.Empty;
+
+            return section("Your offset",
+                new SpriteText
+                {
+                    Text = reliable ? $"{signed(latest.RecommendedStable)} ms" : "Not reliable",
+                    Font = OffbeatFont.Mono(OffbeatFont.TITLE, FontWeight.Medium),
+                    Colour = reliable ? OffbeatColours.SIGNAL : OffbeatColours.HIT_50,
+                },
+                new Paragraph { Width = column_width, Text = $"Measured {when}{where}." },
+                go("Test again", "Offset"));
+
+            static string signed(int ms) => ms.ToString("+0;−0;0", invariant);
+        }
+
+        private FillFlowContainer planSection()
+        {
+            var active = safely(() => plans?.IsAvailable == true ? plans.Active : null);
+
+            if (active == null)
+            {
+                return section("Training",
+                    new Paragraph { Width = column_width, Text = "Follow a plan and the next session waits for you here." },
+                    go("Pick a plan", "Training"));
+            }
+
+            int next = safely(() => plans!.Done(active.Key)) is { Count: > 0 } done ? done.Max(d => d.SessionIndex) + 1 : 0;
+            int count = active.Plan.Sessions.Count;
+
+            if (next >= count)
+            {
+                return section("Training",
+                    line(active.Plan.Name),
+                    new Paragraph { Width = column_width, Text = "Finished. Pick another plan, or start this one over." },
+                    go("Training", "Training"));
+            }
+
+            var session = active.Plan.Sessions[next];
+            return section("Training",
+                line(active.Plan.Name),
+                new Paragraph
+                {
+                    Width = column_width,
+                    Text = $"Next: {session.Name}, session {(next + 1).ToString(invariant)} of {count.ToString(invariant)}. "
+                           + $"{session.Items.Count.ToString(invariant)} {(session.Items.Count == 1 ? "drill" : "drills")}.",
+                },
+                go("Go to session", "Training", primary: true));
+        }
+
+        private FillFlowContainer practiceSection()
+        {
+            var runDays = safely(() => runs?.PlayedAt())?.Select(t => PracticeCalendar.LocalDay(t, Zone)) ?? Enumerable.Empty<DateOnly>();
+            var sessionDays = safely(() => plans?.SessionsFinishedAt())?.Select(t => PracticeCalendar.LocalDay(t, Zone)) ?? Enumerable.Empty<DateOnly>();
+            var calendar = new PracticeCalendar(runDays, sessionDays);
+            var today = PracticeCalendar.LocalDay(Now(), Zone);
+            int streak = calendar.CurrentStreak(today);
+            var week = calendar.Week(today);
+
+            return section("Practice",
+                new FillFlowContainer
+                {
+                    AutoSizeAxes = Axes.Both,
+                    Direction = FillDirection.Horizontal,
+                    Spacing = new osuTK.Vector2(48, 0),
+                    Children = new Drawable[]
+                    {
+                        new Stat("Streak") { Value = streak == 1 ? "1 day" : $"{streak.ToString(invariant)} days", Highlighted = streak > 0 },
+                        new Stat("This week") { Value = $"{week.Days.ToString(invariant)} of 7 days" },
+                    },
+                },
+                new Paragraph
+                {
+                    Width = column_width,
+                    Text = streak > 0 && !calendar.PractisedOn(today) ? "Play a drill today to keep your streak going." : string.Empty,
+                },
+                go("Progress", "Progress"));
+        }
+
+        private FillFlowContainer lastDrillSection()
+        {
+            var last = safely(() => runs?.Recent(1) is { Count: > 0 } recent ? recent[0] : null);
+
+            if (last == null)
+            {
+                return section("Drills",
+                    new Paragraph { Width = column_width, Text = "Streams, bursts, speed tests and more, at the tempo you choose." },
+                    go("Play a drill", "Drills"));
+            }
+
+            string result = last.Summary.Completed ? DrillResults.HeadlineFor(last.Spec, last.Summary) : "Stopped early";
+            return section("Last drill",
+                line(last.Spec.Describe()),
+                new Paragraph { Width = column_width, Text = $"{result}, {TimeZoneInfo.ConvertTime(last.CreatedAt, Zone).ToString("d MMM", invariant)}." },
+                go("Drills", "Drills"));
+        }
+
+        private static FillFlowContainer section(string title, params Drawable[] content) => new FillFlowContainer
+        {
+            Width = column_width,
+            AutoSizeAxes = Axes.Y,
+            Direction = FillDirection.Vertical,
+            Spacing = new osuTK.Vector2(0, 12),
+            Children = new Drawable[]
+            {
+                new SpriteText { Text = title, Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+            }.Concat(content).ToArray(),
+        };
+
+        private static SpriteText line(string text) => new SpriteText
+        {
+            Text = text,
+            Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium),
+            Colour = OffbeatColours.PAPER,
+            Truncate = true,
+            MaxWidth = column_width,
+        };
+
+        private OffbeatButton go(string text, string destination, bool primary = false) =>
+            new OffbeatButton(text, () => shell?.NavigateTo(destination), primary) { Margin = new MarginPadding { Top = 4 } };
+
+        private static T? safely<T>(Func<T?> read)
+            where T : class
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or ArgumentException or FormatException)
+            {
+                // Home is a summary: a part that can't be read is left out, not worth failing over.
+                Logger.Error(e, "Couldn't read part of the home screen.");
+                return null;
+            }
         }
 
         private (bool Precise, int AudioState, int SampleRate) shownState = (false, -1, 0);
@@ -78,6 +258,12 @@ namespace Offbeat.Game.Screens
         protected override void Update()
         {
             base.Update();
+
+            // With nothing to act on, the notices take no room (a present but empty flow would still be spaced).
+            bool anyNotice = false;
+            foreach (var notice in notices)
+                anyNotice |= notice.Alpha > 0;
+            notices.Alpha = anyNotice ? 1 : 0;
 
             var current = metronome.Metronome;
             var state = (timedInput.IsPrecise, current == null ? 0 : current.IsReady ? 2 : 1, current?.SampleRate ?? 0);
@@ -87,13 +273,13 @@ namespace Offbeat.Game.Screens
                 return;
 
             shownState = state;
-            inputStat.Value = state.IsPrecise ? "Precise" : "Standard (no raw input)";
-            audioStat.Value = state.Item2 switch
+            string audio = state.Item2 switch
             {
-                0 => "Unavailable",
-                1 => "Starting",
-                _ => $"Locked, {(state.Item3 / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} kHz",
+                0 => "unavailable",
+                1 => "starting",
+                _ => $"locked at {(state.Item3 / 1000.0).ToString("0.#", invariant)} kHz",
             };
+            status.Text = $"Input: {(state.IsPrecise ? "precise" : "standard (no raw input)")}. Audio clock: {audio}.";
         }
     }
 }

@@ -126,7 +126,9 @@ namespace Offbeat.Game.Tests.Visual
 
         private void click(string label)
         {
-            var target = screen.ChildrenOfType<SpriteText>().First(t => t.Text.ToString() == label);
+            // The stepper's − and + are drawn, not text.
+            Drawable target = screen.ChildrenOfType<StepperBox.StepButton>().FirstOrDefault(s => s.Symbol == label)
+                              ?? (Drawable)screen.ChildrenOfType<SpriteText>().First(t => t.Text.ToString() == label);
             InputManager.MoveMouseTo(target);
             InputManager.Click(osuTK.Input.MouseButton.Left);
         }

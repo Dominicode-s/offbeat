@@ -212,17 +212,17 @@ namespace Offbeat.Game.Screens
                 Margin = new MarginPadding { Top = 16 },
                 Children = new Drawable[]
                 {
-                    new SpriteText { Text = "Daily reminder", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
-                    ReminderHour,
-                    new SpriteText { Text = "When you close Offbeat", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
-                    KeepInTray,
+                    Field.Group(
+                        Field.Row("Daily reminder", ReminderHour),
+                        Field.Row("On closing", KeepInTray)),
                     new TextFlowContainer(t =>
                     {
                         t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
                         t.Colour = OffbeatColours.MUTED;
                     })
                     {
-                        Width = 720,
+                        Width = Paragraph.MEASURE,
+                        LineSpacing = Paragraph.LINE_SPACING,
                         AutoSizeAxes = Axes.Y,
                         Text = "If you haven't played by then, you get a notification. That needs Offbeat running, so keep it in the tray.",
                     },
@@ -250,7 +250,7 @@ namespace Offbeat.Game.Screens
                 Spacing = new osuTK.Vector2(8, 0),
             };
             details.Add(group(
-                new SpriteText { Text = plan.Name, Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
+                new SpriteText { Text = plan.Name, Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium), Colour = OffbeatColours.PAPER },
                 new Paragraph
                 {
                     Text = $"{plan.Description} {plan.Sessions.Count} sessions."
@@ -258,7 +258,7 @@ namespace Offbeat.Game.Screens
                 },
                 actions.With(a => a.Margin = new MarginPadding { Top = 4 })));
             if (!following)
-                actions.Add(new OffbeatButton("Follow this plan", () => Follow(entry)));
+                actions.Add(new OffbeatButton("Follow this plan", () => Follow(entry), primary: true));
             actions.Add(new OffbeatButton(entry.IsStarter ? "Copy and change it" : "Change it", () => OpenEditor(entry)));
             if (!entry.IsStarter)
                 actions.Add(new OffbeatButton("Delete it", () => delete(entry)));
@@ -279,8 +279,7 @@ namespace Offbeat.Game.Screens
                 };
                 Overload = overload;
                 details.Add(group(
-                    new SpriteText { Text = "Adjust the tempo as you go", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
-                    overload,
+                    Field.Row("Adjust the tempo", overload),
                     new Paragraph
                     {
                         Text = $"Meet every target and the next session is {Core.Training.Overload.STEP_BPM} BPM faster; miss one twice running and it's "
@@ -647,7 +646,7 @@ namespace Offbeat.Game.Screens
             foreach (var entry in all)
             {
                 var chosen = entry;
-                var row = new ListRow(entry.Plan.Name, () => Select(chosen));
+                var row = new ListRow(entry.Key == plans?.ActiveKey ? $"{entry.Plan.Name} · following" : entry.Plan.Name, () => Select(chosen));
                 planRows[entry.Key] = row;
                 planList.Add(row);
             }

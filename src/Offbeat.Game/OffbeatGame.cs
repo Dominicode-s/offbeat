@@ -65,7 +65,7 @@ namespace Offbeat.Game
             dependencies.Cache(timedInput);
             dependencies.Cache(metronome);
             dependencies.Cache(outputMonitor);
-            dependencies.Cache(account = new Online.Account(Credentials));
+            dependencies.Cache(account = new Online.Account(Credentials) { DefaultServer = Online.Account.OFFICIAL_SERVER });
             dependencies.Cache(submissions);
             dependencies.Cache(reminders = new Reminders.ReminderService(Tray));
             dependencies.Cache(presence = new Presence.RichPresence(PresenceSink));
@@ -110,15 +110,22 @@ namespace Offbeat.Game
             shell.AddDestination("Drills", () => new DrillsScreen());
             shell.AddDestination("Training", () => new TrainingScreen());
             shell.AddDestination("Progress", () => new ProgressScreen());
-            shell.AddDestination("Leaderboards", () => new LeaderboardsScreen());
+            shell.AddDestination("Leaderboards", () => new LeaderboardsScreen(), startsGroup: true);
             shell.AddDestination("Account", () => new AccountScreen());
-            shell.AddDestination("Hardware", () => new HardwareScreen());
+            shell.AddDestination("Hardware", () => new HardwareScreen(), startsGroup: true);
             shell.AddDestination("Timing", () => new TimingScreen());
         }
 
         protected override void LoadComplete()
         {
             base.LoadComplete();
+
+            // The window and taskbar icon (the exe carries the same picture as its own icon).
+            using (var icon = Resources.GetStream("Icons/offbeat.png"))
+            {
+                if (icon != null)
+                    Host.Window?.SetIconFromStream(icon);
+            }
 
             shell.Navigate(Math.Max(0, shell.Rail.Items.ToList().FindIndex(i => string.Equals(i.Title, InitialScreen, StringComparison.OrdinalIgnoreCase))));
         }

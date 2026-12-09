@@ -114,27 +114,28 @@ namespace Offbeat.Game.Screens
                                 Colour = OffbeatColours.MUTED,
                             },
                             reminder = new RetestReminder(),
-                            store != null ? labelled("Profile", picker = new ProfilePicker()) : Empty(),
-                            labelled("Mode", new FillFlowContainer
-                            {
-                                AutoSizeAxes = Axes.Both,
-                                Direction = FillDirection.Vertical,
-                                Spacing = new osuTK.Vector2(0, 8),
-                                Children = new Drawable[]
+                            Field.Group(
+                                store != null ? Field.Row("Profile", picker = new ProfilePicker()) : Empty(),
+                                Field.Row("Mode", new FillFlowContainer
                                 {
-                                    mode = new Choice<OffsetTestMode>(new[]
+                                    AutoSizeAxes = Axes.Both,
+                                    Direction = FillDirection.Vertical,
+                                    Spacing = new osuTK.Vector2(0, 4),
+                                    Children = new Drawable[]
                                     {
-                                        (OffsetTestMode.Audio, "Audio"),
-                                        (OffsetTestMode.Visual, "Visual"),
-                                        (OffsetTestMode.Combined, "Combined"),
-                                    }, OffsetTestMode.Audio),
-                                    modeDescription = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
-                                },
-                            }),
-                            labelled("Tempo", new StepperBox(
-                                tempo = new SpriteText { Font = OffbeatFont.Mono(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
-                                () => changeTempo(-tempo_step),
-                                () => changeTempo(tempo_step))),
+                                        mode = new Choice<OffsetTestMode>(new[]
+                                        {
+                                            (OffsetTestMode.Audio, "Audio"),
+                                            (OffsetTestMode.Visual, "Visual"),
+                                            (OffsetTestMode.Combined, "Combined"),
+                                        }, OffsetTestMode.Audio),
+                                        modeDescription = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
+                                    },
+                                }),
+                                Field.Row("Tempo", new StepperBox(
+                                    tempo = new SpriteText { Font = OffbeatFont.Mono(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
+                                    () => changeTempo(-tempo_step),
+                                    () => changeTempo(tempo_step)))),
                             new OffbeatButton("Start", start, primary: true),
                             setupMessage = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.PAPER },
                         },
@@ -420,18 +421,6 @@ namespace Offbeat.Game.Screens
             OffsetTestMode.Audio => "Clicks only. How you play osu!, so this is the value to use. 60 to 120 BPM; use 60 with wireless headphones.",
             OffsetTestMode.Visual => "A silent approach circle. Shows how your display's latency shifts your timing.",
             _ => "Clicks and the approach circle together, like gameplay.",
-        };
-
-        private static FillFlowContainer labelled(string label, Drawable content) => new FillFlowContainer
-        {
-            AutoSizeAxes = Axes.Both,
-            Direction = FillDirection.Vertical,
-            Spacing = new osuTK.Vector2(0, 8),
-            Children = new[]
-            {
-                new SpriteText { Text = label, Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
-                content,
-            },
         };
 
         private void lockInput()

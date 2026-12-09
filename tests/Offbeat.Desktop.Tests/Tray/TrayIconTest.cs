@@ -9,6 +9,12 @@ namespace Offbeat.Desktop.Tests.Tray
     {
         private static byte alphaAt(byte[] pixels, int x, int y) => pixels[(y * TrayIconImage.SIZE + x) * 4 + 3];
 
+        private static (byte R, byte G, byte B) colourAt(byte[] pixels, int x, int y)
+        {
+            int i = (y * TrayIconImage.SIZE + x) * 4;
+            return (pixels[i + 2], pixels[i + 1], pixels[i]);
+        }
+
         [Test]
         [Platform("Win")]
         [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -32,10 +38,11 @@ namespace Offbeat.Desktop.Tests.Tray
         {
             var pixels = TrayIconImage.Pixels();
             Assert.That(pixels, Has.Length.EqualTo(TrayIconImage.SIZE * TrayIconImage.SIZE * 4));
-            Assert.That(alphaAt(pixels, 10, 20), Is.EqualTo(255), "the disc");
-            Assert.That(alphaAt(pixels, 0, 0), Is.Zero, "outside it");
-            Assert.That(alphaAt(pixels, 20, 11), Is.Zero, "the beat knocked out");
-            Assert.That((pixels[(20 * 32 + 10) * 4 + 2], pixels[(20 * 32 + 10) * 4 + 1], pixels[(20 * 32 + 10) * 4]), Is.EqualTo(((byte)0xF2, (byte)0xCC, (byte)0x4B)), "accent colour");
+            Assert.That(alphaAt(pixels, 16, 16), Is.EqualTo(255), "the tile");
+            Assert.That(alphaAt(pixels, 0, 0), Is.Zero, "a rounded-off corner");
+            Assert.That(colourAt(pixels, 25, 7), Is.EqualTo(((byte)0xF2, (byte)0xCC, (byte)0x4B)), "the accent square");
+            Assert.That(colourAt(pixels, 7, 17), Is.EqualTo(((byte)0xEC, (byte)0xE6, (byte)0xDC)), "the ring");
+            Assert.That(colourAt(pixels, 15, 17), Is.EqualTo(((byte)0x13, (byte)0x12, (byte)0x11)), "inside the ring");
         }
 
         [Test]

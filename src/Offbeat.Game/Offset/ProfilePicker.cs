@@ -51,7 +51,7 @@ namespace Offbeat.Game.Offset
                         Children = new Drawable[]
                         {
                             choices = new Container { AutoSizeAxes = Axes.Both },
-                            newProfile = new OffbeatButton("New profile", showCreate) { Anchor = Anchor.TopLeft, Y = -8 },
+                            newProfile = new OffbeatButton("New profile", showCreate),
                         },
                     },
                     creating = new FillFlowContainer

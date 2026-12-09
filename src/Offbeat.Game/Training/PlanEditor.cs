@@ -72,9 +72,10 @@ namespace Offbeat.Game.Training
                 Spacing = new osuTK.Vector2(0, 28),
                 Children = new Drawable[]
                 {
-                    row(name = new OffbeatTextBox { Width = 360, Height = 32, PlaceholderText = "Plan name", Text = Initial?.Name ?? string.Empty },
-                        description = new OffbeatTextBox { Width = 520, Height = 32, PlaceholderText = "What it's for (optional)", Text = Initial?.Description ?? string.Empty }),
-                    labelled("Sessions", new FillFlowContainer
+                    Field.Group(
+                        Field.Row("Name", name = new OffbeatTextBox { Width = 360, PlaceholderText = "Plan name", Text = Initial?.Name ?? string.Empty }),
+                        Field.Row("About", description = new OffbeatTextBox { Width = 480, PlaceholderText = "What it's for (optional)", Text = Initial?.Description ?? string.Empty })),
+                    section("Sessions", new FillFlowContainer
                     {
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
@@ -97,9 +98,9 @@ namespace Offbeat.Game.Training
                             },
                         },
                     }),
-                    sessionHeading = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
+                    sessionHeading = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium), Colour = OffbeatColours.PAPER },
                     itemList = new FillFlowContainer { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y, Direction = FillDirection.Vertical, Spacing = new osuTK.Vector2(0, 8) },
-                    labelled("Add a drill", new FillFlowContainer
+                    section("Add a drill", new FillFlowContainer
                     {
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
@@ -108,10 +109,11 @@ namespace Offbeat.Game.Training
                         Children = new Drawable[]
                         {
                             drill = new DrillEditor { ShowSaving = false },
-                            row(labelled("Sets", sets = new NumberStepper(1, 1, TrainingPlan.MAX_SETS, 1)),
-                                labelled("UR at most", urTarget = new Choice<double>(ur_targets, 0)),
-                                labelled("Accuracy at least", accuracyTarget = new Choice<double>(accuracy_targets, 0))),
-                            new OffbeatButton("Add to this session", addItem),
+                            Field.Group(
+                                Field.Row("Sets", sets = new NumberStepper(1, 1, TrainingPlan.MAX_SETS, 1)),
+                                Field.Row("UR at most", urTarget = new Choice<double>(ur_targets, 0)),
+                                Field.Row("Accuracy at least", accuracyTarget = new Choice<double>(accuracy_targets, 0)),
+                                Field.Row(string.Empty, new OffbeatButton("Add to this session", addItem))),
                         },
                     }),
                     new FillFlowContainer
@@ -282,22 +284,16 @@ namespace Offbeat.Game.Training
             }
         }
 
-        private static FillFlowContainer row(params Drawable[] children) => new FillFlowContainer
+        /// <summary>A part of the editor under its heading (a heading, not a field label: the fields inside have their own).</summary>
+        private static FillFlowContainer section(string heading, Drawable content) => new FillFlowContainer
         {
-            AutoSizeAxes = Axes.Both,
-            Direction = FillDirection.Horizontal,
-            Spacing = new osuTK.Vector2(32, 0),
-            Children = children,
-        };
-
-        private static FillFlowContainer labelled(string label, Drawable content) => new FillFlowContainer
-        {
-            AutoSizeAxes = Axes.Both,
+            RelativeSizeAxes = Axes.X,
+            AutoSizeAxes = Axes.Y,
             Direction = FillDirection.Vertical,
-            Spacing = new osuTK.Vector2(0, 8),
+            Spacing = new osuTK.Vector2(0, 12),
             Children = new[]
             {
-                new SpriteText { Text = label, Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                new SpriteText { Text = heading, Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium), Colour = OffbeatColours.PAPER },
                 content,
             },
         };

@@ -25,6 +25,9 @@ namespace Offbeat.Game.Online
     public partial class Account : Component
     {
         public const string SERVER_SETTING = "server.url";
+
+        /// <summary>Offbeat's own leaderboard server: where the app points until the player sets another.</summary>
+        public const string OFFICIAL_SERVER = "https://offbeat.supple-server.co.uk/";
         private const string username_setting = "account.username";
 
         private readonly ICredentialStore credentials;
@@ -51,6 +54,9 @@ namespace Offbeat.Game.Online
             this.api = api ?? (server => new OnlineApi(server));
         }
 
+        /// <summary>The server to use when none is set (the app passes <see cref="OFFICIAL_SERVER"/>; tests leave it unset).</summary>
+        public string? DefaultServer { get; init; }
+
         public Bindable<AccountState> State { get; } = new Bindable<AccountState>();
 
         /// <summary>What's happening, or went wrong, for the player to read. Empty when there's nothing to say.</summary>
@@ -74,7 +80,7 @@ namespace Offbeat.Game.Online
         {
             base.LoadComplete();
 
-            Server = OnlineApi.ParseServer(database?.GetSetting(SERVER_SETTING) ?? Environment.GetEnvironmentVariable("OFFBEAT_SERVER"));
+            Server = OnlineApi.ParseServer(database?.GetSetting(SERVER_SETTING) ?? Environment.GetEnvironmentVariable("OFFBEAT_SERVER") ?? DefaultServer);
             if (Server == null || SessionToken is not string token)
                 return;
 

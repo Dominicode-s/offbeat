@@ -56,10 +56,10 @@ namespace Offbeat.Game.Screens
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Vertical,
-                        Spacing = new osuTK.Vector2(0, 8),
+                        Spacing = new osuTK.Vector2(0, 12),
                         Children = new Drawable[]
                         {
-                            new SpriteText { Text = "Server", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
+                            status = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD, FontWeight.Medium), Colour = OffbeatColours.PAPER },
                             new FillFlowContainer
                             {
                                 AutoSizeAxes = Axes.Both,
@@ -67,28 +67,37 @@ namespace Offbeat.Game.Screens
                                 Spacing = new osuTK.Vector2(8, 0),
                                 Children = new Drawable[]
                                 {
-                                    server = new OffbeatTextBox { Width = 360, Height = 32, PlaceholderText = "https://…" },
-                                    new OffbeatButton("Save", saveServer),
+                                    signIn = new OffbeatButton("Sign in with osu!", () => account.SignIn(), primary: true),
+                                    cancel = new OffbeatButton("Cancel", () => account.CancelSignIn()),
+                                    signOut = new OffbeatButton("Sign out", () => account.SignOut()),
                                 },
                             },
-                            serverMessage = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.HIT_50 },
+                            messageText = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
                         },
                     },
-                    status = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LEAD), Colour = OffbeatColours.PAPER },
-                    new FillFlowContainer
-                    {
-                        AutoSizeAxes = Axes.Both,
-                        Direction = FillDirection.Horizontal,
-                        Spacing = new osuTK.Vector2(8, 0),
-                        Children = new Drawable[]
+                    Field.Group(
+                        Field.Row("Server", new FillFlowContainer
                         {
-                            signIn = new OffbeatButton("Sign in with osu!", () => account.SignIn(), primary: true),
-                            cancel = new OffbeatButton("Cancel", () => account.CancelSignIn()),
-                            signOut = new OffbeatButton("Sign out", () => account.SignOut()),
-                        },
-                    },
-                    messageText = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.MUTED },
-                    discordSettings(),
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Vertical,
+                            Spacing = new osuTK.Vector2(0, 4),
+                            Children = new Drawable[]
+                            {
+                                new FillFlowContainer
+                                {
+                                    AutoSizeAxes = Axes.Both,
+                                    Direction = FillDirection.Horizontal,
+                                    Spacing = new osuTK.Vector2(8, 0),
+                                    Children = new Drawable[]
+                                    {
+                                        server = new OffbeatTextBox { Width = 360, PlaceholderText = "https://…" },
+                                        new OffbeatButton("Save", saveServer),
+                                    },
+                                },
+                                serverMessage = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.BODY), Colour = OffbeatColours.HIT_50 },
+                            },
+                        }),
+                        discordSettings()),
                 },
             };
 
@@ -109,24 +118,21 @@ namespace Offbeat.Game.Screens
             Discord = new Choice<bool>(new[] { (false, "Off"), (true, "On") }, presence.Enabled);
             Discord.Changed += on => presence.Enabled = on;
 
-            return new FillFlowContainer
+            return Field.Row("Discord", new FillFlowContainer
             {
                 AutoSizeAxes = Axes.Both,
                 Direction = FillDirection.Vertical,
-                Spacing = new osuTK.Vector2(0, 8),
-                Margin = new MarginPadding { Top = 20 },
+                Spacing = new osuTK.Vector2(0, 4),
                 Children = new Drawable[]
                 {
-                    new SpriteText { Text = "Show what you're training on Discord", Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
                     Discord,
-                    new SpriteText
+                    new Paragraph
                     {
-                        Text = "On your Discord profile while Discord is running: the drill (\"Training: Stream · 200 BPM\") or plan you're on, and for how long.",
-                        Font = OffbeatFont.Sans(OffbeatFont.BODY),
-                        Colour = OffbeatColours.MUTED,
+                        Width = 480,
+                        Text = "Shows the drill or plan you're training (\"Training: Stream · 200 BPM\") on your Discord profile while Discord is running.",
                     },
                 },
-            };
+            });
         }
 
         private void saveServer()

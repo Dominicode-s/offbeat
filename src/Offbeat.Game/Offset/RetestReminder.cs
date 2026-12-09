@@ -25,7 +25,7 @@ namespace Offbeat.Game.Offset
         /// <summary>Bound to the monitor's: a binding this drawable owns is undone when it's disposed, so no leak.</summary>
         private readonly Bindable<AudioDeviceIdentity?> output = new Bindable<AudioDeviceIdentity?>();
 
-        private TextFlowContainer text = null!;
+        private Notice notice = null!;
 
         /// <summary>Whether the reminder is showing.</summary>
         public bool IsShown => Message != null;
@@ -36,19 +36,11 @@ namespace Offbeat.Game.Offset
         [BackgroundDependencyLoader]
         private void load()
         {
-            Width = 640;
+            Width = Paragraph.MEASURE;
             AutoSizeAxes = Axes.Y;
             Alpha = 0;
 
-            InternalChild = text = new TextFlowContainer(t =>
-            {
-                t.Font = OffbeatFont.Sans(OffbeatFont.BODY);
-                t.Colour = OffbeatColours.PAPER;
-            })
-            {
-                RelativeSizeAxes = Axes.X,
-                AutoSizeAxes = Axes.Y,
-            };
+            InternalChild = notice = new Notice();
         }
 
         protected override void LoadComplete()
@@ -93,7 +85,7 @@ namespace Offbeat.Game.Offset
         private void show(string? message)
         {
             Message = message;
-            text.Text = message ?? string.Empty;
+            notice.Text = message ?? string.Empty;
             this.FadeTo(IsShown ? 1 : 0, 100);
         }
     }

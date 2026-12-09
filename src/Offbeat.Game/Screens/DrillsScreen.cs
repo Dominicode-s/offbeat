@@ -90,17 +90,20 @@ namespace Offbeat.Game.Screens
         private long offsetNanos;
         private readonly osu.Framework.Bindables.Bindable<AudioDeviceIdentity?> output = new osu.Framework.Bindables.Bindable<AudioDeviceIdentity?>();
         private Choice<double> od = null!;
-        private Paragraph rankedNote = null!;
+        private Notice rankedNote = null!;
 
         /// <summary>The ranked drill being set up, if the player came from a leaderboard: played exactly (seed and OD).</summary>
         public Online.RankedDrillInfo? Ranked { get; private set; }
 
         private DrillSpec? rankedSpec;
         private Choice<bool> metronome = null!, hitSounds = null!, raceBest = null!;
-        private Paragraph ghostNote = null!;
+        private Notice ghostNote = null!;
         private (Ghost Ghost, Online.RankedDrillInfo Drill)? boardGhost;
         private CancellationTokenSource? fetchingGhost;
-        private Paragraph keys = null!, message = null!, offsetNote = null!;
+        private Paragraph keys = null!;
+        private Notice message = null!, offsetNote = null!;
+        private Paragraph offsetInfo = null!;
+        private SpriteText drillSummary = null!;
 
         /// <summary>The results of the last drill, while shown.</summary>
         public DrillResults? Results { get; private set; }
@@ -125,37 +128,64 @@ namespace Offbeat.Game.Screens
                         Spacing = new osuTK.Vector2(0, 32),
                         Children = new Drawable[]
                         {
-                            editor = new DrillEditor(),
-                            rankedNote = new Paragraph(colour: OffbeatColours.PAPER),
                             new FillFlowContainer
                             {
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
-                                Direction = FillDirection.Full,
-                                Spacing = new osuTK.Vector2(40, 16),
+                                Direction = FillDirection.Vertical,
+                                Spacing = new osuTK.Vector2(0, 24),
                                 Children = new Drawable[]
                                 {
-                                    labelled("Overall difficulty (OD)", od = new Choice<double>(new[] { (5.0, "5"), (6.0, "6"), (7.0, "7"), (8.0, "8"), (9.0, "9"), (10.0, "10") }, 8)),
-                                    labelled("Metronome", metronome = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
-                                    labelled("Hit sounds", hitSounds = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
-                                    offsetRow = labelled("Your offset", useOffset = new Choice<bool>(new[] { (true, "Use it"), (false, "Off") }, true)),
-                                    labelled("Race your best", raceBest = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, false)),
+                                    editor = new DrillEditor { ShowDescription = false },
+                                    Field.Group(
+                                        Field.Row("Difficulty (OD)", od = new Choice<double>(new[] { (5.0, "5"), (6.0, "6"), (7.0, "7"), (8.0, "8"), (9.0, "9"), (10.0, "10") }, 8)),
+                                        Field.Row("Metronome", metronome = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
+                                        Field.Row("Hit sounds", hitSounds = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, true)),
+                                        offsetRow = Field.Row("Your offset", useOffset = new Choice<bool>(new[] { (true, "Use it"), (false, "Off") }, true)),
+                                        Field.Row("Race your best", raceBest = new Choice<bool>(new[] { (true, "On"), (false, "Off") }, false))),
                                 },
                             },
                             new FillFlowContainer
                             {
                                 AutoSizeAxes = Axes.Both,
                                 Direction = FillDirection.Vertical,
-                                Spacing = new osuTK.Vector2(0, 8),
+                                Spacing = new osuTK.Vector2(0, 12),
                                 Children = new Drawable[]
                                 {
-                                    ghostNote = new Paragraph(),
-                                    offsetNote = new Paragraph(),
-                                    keys = new Paragraph(),
+                                    rankedNote = new Notice(),
+                                    ghostNote = new Notice(),
+                                    offsetNote = new Notice(),
+                                    offsetInfo = new Paragraph(),
                                 },
                             },
-                            new OffbeatButton("Start", start, primary: true),
-                            message = new Paragraph(colour: OffbeatColours.PAPER),
+                            new FillFlowContainer
+                            {
+                                AutoSizeAxes = Axes.Both,
+                                Direction = FillDirection.Vertical,
+                                Spacing = new osuTK.Vector2(0, 12),
+                                Children = new Drawable[]
+                                {
+                                    new FillFlowContainer
+                                    {
+                                        AutoSizeAxes = Axes.Both,
+                                        Direction = FillDirection.Horizontal,
+                                        Spacing = new osuTK.Vector2(16, 0),
+                                        Children = new Drawable[]
+                                        {
+                                            new OffbeatButton("Start", start, primary: true),
+                                            drillSummary = new SpriteText
+                                            {
+                                                Anchor = Anchor.CentreLeft,
+                                                Origin = Anchor.CentreLeft,
+                                                Font = OffbeatFont.Sans(OffbeatFont.BODY, FontWeight.Medium),
+                                                Colour = OffbeatColours.PAPER,
+                                            },
+                                        },
+                                    },
+                                    keys = new Paragraph(OffbeatFont.LABEL),
+                                    message = new Notice(OffbeatColours.HIT_50),
+                                },
+                            },
                             recent = new FillFlowContainer
                             {
                                 Width = Paragraph.MEASURE,
@@ -173,9 +203,13 @@ namespace Offbeat.Game.Screens
             showOffset();
             useOffset.Changed += _ => showOffset();
 
+            showDrillSummary();
+
             // Changing anything turns a ranked drill into a practice run.
             editor.Changed += spec =>
             {
+                showDrillSummary();
+
                 if (rankedSpec != null && spec != rankedSpec with { Seed = 0 })
                     clearRanked();
             };
@@ -352,8 +386,9 @@ namespace Offbeat.Game.Screens
             {
                 offsetRow.Hide();
                 offsetNanos = 0;
-                offsetNote.Text = "Run the offset test first, and drills will be judged at your offset. Until then the notes reach the line "
-                                  + "as the sound card plays each click, which can be well before you hear it on wireless headphones.";
+                offsetInfo.Text = string.Empty;
+                offsetNote.Text = "Run the offset test first, so drills are judged at your offset. Until then the notes reach the line when the "
+                                  + "sound card plays each click, which on wireless headphones is before you hear it.";
                 return;
             }
 
@@ -362,6 +397,7 @@ namespace Offbeat.Game.Screens
             {
                 offsetRow.Hide();
                 offsetNanos = 0;
+                offsetInfo.Text = string.Empty;
                 offsetNote.Text = "Your last offset test didn't give a reliable offset, so drills are judged without one and the notes may run "
                                   + "ahead of what you hear. "
                                   + (latest.Bpm <= OffsetTestSession.AUDIO_MIN_BPM
@@ -374,8 +410,9 @@ namespace Offbeat.Game.Screens
             {
                 offsetRow.Hide();
                 offsetNanos = 0;
-                offsetNote.Text = $"Your offset was measured on {latest.Device!.Name}, not the output playing now, so drills are judged without it "
-                                  + "and the notes may run ahead of what you hear. Run the offset test again on this output.";
+                offsetInfo.Text = string.Empty;
+                offsetNote.Text = $"Your offset was measured on {latest.Device!.Name}, not the output playing now, so drills ignore it and the "
+                                  + "notes may run ahead of what you hear. Run the offset test on this output.";
                 return;
             }
 
@@ -383,7 +420,8 @@ namespace Offbeat.Game.Screens
             offsetNanos = useOffset.Current ? (long)Math.Round(latest.MeanNanos) : 0;
             string ms = Math.Abs(latest.MeanNanos / 1e6).ToString("0.0", CultureInfo.InvariantCulture);
             string late = latest.MeanNanos >= 0 ? "late" : "early";
-            offsetNote.Text = useOffset.Current
+            offsetNote.Text = string.Empty;
+            offsetInfo.Text = useOffset.Current
                 ? $"Judged at your offset (you tap {ms} ms {late} by the sound card), as osu! would with it set."
                 : $"Judged against the sound card's own timing, ignoring your offset (you tap {ms} ms {late}). "
                   + "The notes are drawn at that timing too, so on wireless headphones they'll reach the line before you hear the click.";
@@ -396,7 +434,7 @@ namespace Offbeat.Game.Screens
             message.Text = string.Empty;
             if (editor.Problem != null)
             {
-                message.Text = editor.Problem;
+                // Already shown beside Start, in place of the drill's summary.
                 if (setup.Alpha < 1)
                     showSetup();
                 return editor.Problem;
@@ -552,7 +590,6 @@ namespace Offbeat.Game.Screens
                 Children = new Drawable[]
                 {
                     Results = new DrillResults(run, keys, best),
-                    this.footnote = new SpriteText { Text = footnote, Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
                     new FillFlowContainer
                     {
                         AutoSizeAxes = Axes.Both,
@@ -566,6 +603,16 @@ namespace Offbeat.Game.Screens
                                 tryStart();
                             }, primary: true),
                             new OffbeatButton(fromHistory ? "Back" : "Choose another", showSetup),
+                            // Saved, sent to the leaderboard…: beside the buttons, where the eye already is.
+                            this.footnote = new SpriteText
+                            {
+                                Text = footnote,
+                                Anchor = Anchor.CentreLeft,
+                                Origin = Anchor.CentreLeft,
+                                Margin = new MarginPadding { Left = 8 },
+                                Font = OffbeatFont.Sans(OffbeatFont.BODY),
+                                Colour = OffbeatColours.MUTED,
+                            },
                         },
                     },
                 },
@@ -643,17 +690,12 @@ namespace Offbeat.Game.Screens
             }
         }
 
-        private static FillFlowContainer labelled(string label, Drawable content) => new FillFlowContainer
+        /// <summary>What Start will play, beside it; or why it can't, in place of that.</summary>
+        private void showDrillSummary()
         {
-            AutoSizeAxes = Axes.Both,
-            Direction = FillDirection.Vertical,
-            Spacing = new osuTK.Vector2(0, 8),
-            Children = new[]
-            {
-                new SpriteText { Text = label, Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
-                content,
-            },
-        };
+            drillSummary.Text = editor.Problem ?? editor.Spec.Describe();
+            drillSummary.Colour = editor.Problem == null ? OffbeatColours.PAPER : OffbeatColours.HIT_50;
+        }
 
         public override bool OnExiting(ScreenExitEvent e)
         {

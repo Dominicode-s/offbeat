@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>Offbeat</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Offbeat.Resources\Icons\offbeat.ico</ApplicationIcon>
     <!-- Source-generated P/Invoke (LibraryImport) for Raw Input. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>

@@ -14,7 +14,7 @@ namespace Offbeat.Game.Graphics
     public partial class ListRow : ClickableContainer
     {
         public const float HEIGHT = 36;
-        private const float bleed = 8;
+        public const float BLEED = 8;
 
         private readonly Box shade;
         private readonly SpriteText label;
@@ -31,7 +31,7 @@ namespace Offbeat.Game.Graphics
                 shade = new Box
                 {
                     RelativeSizeAxes = Axes.Y,
-                    X = -bleed,
+                    X = -BLEED,
                     Colour = OffbeatColours.SURFACE,
                     Alpha = 0,
                 },
@@ -74,7 +74,7 @@ namespace Offbeat.Game.Graphics
             base.Update();
 
             // The shade bleeds past the text's left edge, so the text itself stays aligned with everything above it.
-            shade.Width = DrawWidth + 2 * bleed;
+            shade.Width = DrawWidth + 2 * BLEED;
         }
 
         protected override bool OnHover(HoverEvent e)
