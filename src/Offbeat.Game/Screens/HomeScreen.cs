@@ -66,6 +66,19 @@ namespace Offbeat.Game.Screens
         [BackgroundDependencyLoader]
         private void load()
         {
+            bool measured = safely(() => profiles?.IsAvailable == true ? profiles.Results() : null) is { Count: > 0 };
+            bool played = safely(() => runs?.Recent(1)) is { Count: > 0 };
+            bool following = safely(() => plans?.IsAvailable == true ? plans.ActiveKey : null) != null;
+
+            var steps = new[]
+            {
+                new Home.StartStep("Find your offset", "Tap along to a beat for a minute. Offbeat works out the offset to set in osu!, and judges drills with it.",
+                    "Find your offset", "Offset", measured),
+                new Home.StartStep("Play a drill", "Pick a stream at a tempo you can hold, and see where your taps land.", "Play a drill", "Drills", played),
+                new Home.StartStep("Follow a plan", "A few weeks of sessions that build up, with the next one waiting here.", "Pick a plan", "Training", following),
+            };
+            bool starting = Home.GettingStarted.ShouldShow(steps, database);
+
             Body.Child = new FillFlowContainer
             {
                 RelativeSizeAxes = Axes.X,
@@ -86,24 +99,30 @@ namespace Offbeat.Game.Screens
                             new Updates.UpdatePanel(),
                         },
                     },
+                    starting ? GettingStarted = new Home.GettingStarted(steps, database, d => shell?.NavigateTo(d)) : Empty(),
                     new FillFlowContainer
                     {
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Full,
                         Spacing = new osuTK.Vector2(64, 48),
-                        Children = new Drawable[]
+                        // While getting started, a part with nothing in it yet is left to the checklist, not offered twice
+                        // (and left out, not hidden: an empty slot would still take its place in the grid).
+                        Children = new (bool Show, Func<Drawable> Make)[]
                         {
-                            offsetSection(),
-                            planSection(),
-                            practiceSection(),
-                            lastDrillSection(),
-                        },
+                            (!starting || measured, offsetSection),
+                            (!starting || following, planSection),
+                            (!starting || played, practiceSection),
+                            (!starting || played, lastDrillSection),
+                        }.Where(p => p.Show).Select(p => p.Make()).ToArray(),
                     },
                     status = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
                 },
             };
         }
+
+        /// <summary>The first-run checklist, while there's something left on it (for tests).</summary>
+        public Home.GettingStarted? GettingStarted { get; private set; }
 
         private FillFlowContainer offsetSection()
         {

@@ -42,10 +42,33 @@ namespace Offbeat.Game.Tests.Visual
         public void TestNothingYet()
         {
             show();
-            AddAssert("offers the offset test", () => button("Find your offset")?.IsPresent == true);
-            AddAssert("offers a plan", () => button("Pick a plan")?.IsPresent == true);
-            AddAssert("offers a drill", () => button("Play a drill")?.IsPresent == true);
-            AddAssert("no streak yet", () => text().Contains("| 0 days |"));
+            AddAssert("getting started", () => screen.GettingStarted is { DoneCount: 0 } g && g.IsPresent);
+            AddAssert("the offset first, as the main action", () => button("Find your offset") is { IsPresent: true } b && b.IsPrimary);
+            AddAssert("then a drill and a plan", () => button("Play a drill")?.IsPresent == true && button("Pick a plan")?.IsPresent == true);
+            AddAssert("no empty overview alongside", () => !text().Contains("| Last drill |") && !text().Contains("| Practice |"));
+        }
+
+        [Test]
+        public void TestHidingGettingStarted()
+        {
+            show();
+            AddStep("hide it", () => screen.GettingStarted!.Hide());
+            AddAssert("remembered", () => temp!.Database.GetSetting(Home.GettingStarted.HIDDEN_SETTING) == "1");
+            show();
+            AddAssert("gone for good", () => screen.GettingStarted == null);
+        }
+
+        [Test]
+        public void TestGettingStartedGoesWhenDone()
+        {
+            AddStep("do everything", () =>
+            {
+                profiles.Save(profiles.Current(), TempDatabase.Finished(OffsetTestMode.Audio, 20), null);
+                runs.Save(Store.RunStoreTest.Played(new Core.Drills.StreamDrill { Bpm = 180, Notes = 32 }), null);
+                plans.ActiveKey = plans.All()[0].Key;
+            });
+            show();
+            AddAssert("no checklist", () => screen.GettingStarted == null);
         }
 
         [Test]
@@ -99,6 +122,7 @@ namespace Offbeat.Game.Tests.Visual
                 Child = new TestDependencies(
                     (typeof(TimedInputPump), new TimedInputPump(NullTimedInputSource.INSTANCE)),
                     (typeof(MetronomeHost), new MetronomeHost()),
+                    (typeof(LocalDatabase), temp!.Database),
                     (typeof(ProfileStore), profiles),
                     (typeof(PlanStore), plans),
                     (typeof(RunStore), runs))

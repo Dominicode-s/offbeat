@@ -22,6 +22,9 @@ namespace Offbeat.Game.Graphics
         private readonly SpriteText label;
         private bool primary;
 
+        /// <summary>Whether it's the screen's main action, filled with the signal colour.</summary>
+        public bool IsPrimary => primary;
+
         public OffbeatButton(string text, Action action, bool primary = false)
         {
             this.primary = primary;
