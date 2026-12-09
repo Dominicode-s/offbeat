@@ -28,6 +28,7 @@ namespace Offbeat.Game.Training
         private FillFlowContainer sessionList = null!, itemList = null!;
         private SpriteText sessionHeading = null!, problem = null!;
         private DrillEditor drill = null!;
+        private Maps.MapPicker mapPicker = null!;
         private NumberStepper sets = null!;
         private Choice<double> urTarget = null!, accuracyTarget = null!;
 
@@ -108,7 +109,7 @@ namespace Offbeat.Game.Training
                         Spacing = new osuTK.Vector2(0, 20),
                         Children = new Drawable[]
                         {
-                            drill = new DrillEditor { ShowSaving = false },
+                            drill = new DrillEditor { ShowSaving = false, SourcePicker = mapPicker = new Maps.MapPicker(Maps.MapLibrary.StableSongsFolder()) },
                             Field.Group(
                                 Field.Row("Sets", sets = new NumberStepper(1, 1, TrainingPlan.MAX_SETS, 1)),
                                 Field.Row("UR at most", urTarget = new Choice<double>(ur_targets, 0)),
@@ -131,6 +132,7 @@ namespace Offbeat.Game.Training
                 },
             };
 
+            mapPicker.Chosen += section => drill.Load(section);
             show();
         }
 

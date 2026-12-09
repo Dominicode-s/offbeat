@@ -104,7 +104,11 @@ namespace Offbeat.Game.Tests.Visual
             AddStep("back to a playable drill", () => screen.Editor.Load(new StreamDrill { Bpm = 180, Notes = 128 }));
 
             foreach (var type in DrillCatalogue.TYPES)
-                AddAssert($"{type.Name} refused", () => screen.StartDrill(type.Default)?.Contains("Precise input") == true);
+            {
+                // A map's section has to be chosen first; that's what stops it, before input's even checked.
+                string why = type.IsChosen ? "Choose a map" : "Precise input";
+                AddAssert($"{type.Name} refused", () => screen.StartDrill(type.Default)?.Contains(why) == true);
+            }
 
             AddAssert("still on setup", () => screen.Player == null && text(screen).Contains("| Start |"));
         }
