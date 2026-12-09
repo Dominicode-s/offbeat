@@ -18,7 +18,28 @@ The schema migrates itself on start-up, before anything is served. Several serve
 advisory lock means only one migrates. A server older than its database refuses to start rather than run on a schema it
 doesn't know.
 
-Back up the `database` volume (or `pg_dump`) on a schedule.
+## Updating
+
+`deploy/update.sh` pulls `main`, rebuilds and restarts the server. It stamps the latest release tag and the commit into
+the image, so `GET /v1/version` says what's running.
+
+## Backups
+
+`deploy/backup.sh` dumps the database with `pg_dump` (custom format) into `~/backups/offbeat` and deletes dumps older
+than 14 days (`KEEP_DAYS`). Run it nightly from the deploying user's crontab:
+
+```cron
+30 3 * * * /home/you/offbeat/deploy/backup.sh >> /home/you/backups/offbeat/backup.log 2>&1
+```
+
+The dumps sit on the same machine as the database, so they cover mistakes and corruption, not losing the disk: copy them
+elsewhere too if the leaderboards matter.
+
+To restore a dump into the running database (this replaces what's there):
+
+```sh
+docker compose -f deploy/compose.yaml --env-file deploy/.env exec -T database   pg_restore -U offbeat -d offbeat --clean --if-exists --no-owner < ~/backups/offbeat/offbeat-YYYYMMDD-HHMMSS.dump
+```
 
 ## Configuration
 
