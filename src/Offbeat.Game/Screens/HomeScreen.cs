@@ -61,24 +61,12 @@ namespace Offbeat.Game.Screens
         public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
 
         private SpriteText status = null!;
-        private FillFlowContainer notices = null!;
+        private FillFlowContainer notices = null!, overview = null!;
+        private Container checklist = null!;
 
         [BackgroundDependencyLoader]
         private void load()
         {
-            bool measured = safely(() => profiles?.IsAvailable == true ? profiles.Results() : null) is { Count: > 0 };
-            bool played = safely(() => runs?.Recent(1)) is { Count: > 0 };
-            bool following = safely(() => plans?.IsAvailable == true ? plans.ActiveKey : null) != null;
-
-            var steps = new[]
-            {
-                new Home.StartStep("Find your offset", "Tap along to a beat for a minute. Offbeat works out the offset to set in osu!, and judges drills with it.",
-                    "Find your offset", "Offset", measured),
-                new Home.StartStep("Play a drill", "Pick a stream at a tempo you can hold, and see where your taps land.", "Play a drill", "Drills", played),
-                new Home.StartStep("Follow a plan", "A few weeks of sessions that build up, with the next one waiting here.", "Pick a plan", "Training", following),
-            };
-            bool starting = Home.GettingStarted.ShouldShow(steps, database);
-
             Body.Child = new FillFlowContainer
             {
                 RelativeSizeAxes = Axes.X,
@@ -99,26 +87,58 @@ namespace Offbeat.Game.Screens
                             new Updates.UpdatePanel(),
                         },
                     },
-                    starting ? GettingStarted = new Home.GettingStarted(steps, database, d => shell?.NavigateTo(d)) : Empty(),
-                    new FillFlowContainer
+                    checklist = new Container { RelativeSizeAxes = Axes.X, AutoSizeAxes = Axes.Y },
+                    overview = new FillFlowContainer
                     {
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
                         Direction = FillDirection.Full,
                         Spacing = new osuTK.Vector2(64, 48),
-                        // While getting started, a part with nothing in it yet is left to the checklist, not offered twice
-                        // (and left out, not hidden: an empty slot would still take its place in the grid).
-                        Children = new (bool Show, Func<Drawable> Make)[]
-                        {
-                            (!starting || measured, offsetSection),
-                            (!starting || following, planSection),
-                            (!starting || played, practiceSection),
-                            (!starting || played, lastDrillSection),
-                        }.Where(p => p.Show).Select(p => p.Make()).ToArray(),
                     },
                     status = new SpriteText { Font = OffbeatFont.Sans(OffbeatFont.LABEL), Colour = OffbeatColours.MUTED },
                 },
             };
+
+            showOverview();
+        }
+
+        /// <summary>The checklist (while getting started) and the overview, worked out afresh: on load, and once the checklist is hidden.</summary>
+        private void showOverview()
+        {
+            // Done means what the overview itself would show: an audio offset for this profile, a plan that's still there.
+            bool measured = safely(() => profiles?.IsAvailable == true ? profiles.LatestAudioResult(profiles.Current()) : null) != null;
+            bool played = safely(() => runs?.Recent(1)) is { Count: > 0 };
+            bool following = safely(() => plans?.IsAvailable == true ? plans.Active : null) != null;
+
+            var steps = new[]
+            {
+                new Home.StartStep("Your offset", "Tap along to a beat for a minute. Offbeat works out the offset to set in osu!, and judges drills with it.",
+                    "Find your offset", "Offset", measured),
+                new Home.StartStep("A first drill", "Pick a stream at a tempo you can hold, and see where your taps land.", "Play a drill", "Drills", played),
+                new Home.StartStep("A plan to follow", "A few weeks of sessions that build up, with the next one waiting here.", "Pick a plan", "Training", following),
+            };
+            bool starting = Home.GettingStarted.ShouldShow(steps, database);
+
+            GettingStarted = null;
+            checklist.Clear();
+            if (starting)
+            {
+                checklist.Child = GettingStarted = new Home.GettingStarted(steps, database, d => shell?.NavigateTo(d));
+                GettingStarted.Hidden += () => Schedule(showOverview);
+            }
+
+            // An empty slot would still be spaced in the flow: hide it with nothing in it.
+            checklist.Alpha = starting ? 1 : 0;
+
+            // While getting started, a part with nothing in it yet is left to the checklist, not offered twice (and left
+            // out, not hidden: an empty slot would still take its place in the grid).
+            overview.Children = new (bool Show, Func<Drawable> Make)[]
+            {
+                (!starting || measured, offsetSection),
+                (!starting || following, planSection),
+                (!starting || played, practiceSection),
+                (!starting || played, lastDrillSection),
+            }.Where(p => p.Show).Select(p => p.Make()).ToArray();
         }
 
         /// <summary>The first-run checklist, while there's something left on it (for tests).</summary>

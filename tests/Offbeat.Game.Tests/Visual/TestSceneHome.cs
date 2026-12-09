@@ -45,17 +45,37 @@ namespace Offbeat.Game.Tests.Visual
             AddAssert("getting started", () => screen.GettingStarted is { DoneCount: 0 } g && g.IsPresent);
             AddAssert("the offset first, as the main action", () => button("Find your offset") is { IsPresent: true } b && b.IsPrimary);
             AddAssert("then a drill and a plan", () => button("Play a drill")?.IsPresent == true && button("Pick a plan")?.IsPresent == true);
-            AddAssert("no empty overview alongside", () => !text().Contains("| Last drill |") && !text().Contains("| Practice |"));
+            AddAssert("no empty overview alongside", () => !text().Contains("| Practice |") && !text().Contains("| Streak |") && !text().Contains("| Training |"));
         }
 
         [Test]
         public void TestHidingGettingStarted()
         {
             show();
-            AddStep("hide it", () => screen.GettingStarted!.Hide());
+            AddStep("press Hide this", () => button("Hide this")!.TriggerClick());
+            AddUntilStep("the overview takes its place", () => screen.GettingStarted == null && text().Contains("| Practice |") && button("Find your offset")?.IsPresent == true);
             AddAssert("remembered", () => temp!.Database.GetSetting(Home.GettingStarted.HIDDEN_SETTING) == "1");
             show();
             AddAssert("gone for good", () => screen.GettingStarted == null);
+        }
+
+        [Test]
+        public void TestPartlyDone()
+        {
+            AddStep("measure", () => profiles.Save(profiles.Current(), TempDatabase.Finished(OffsetTestMode.Audio, 20), null));
+            show();
+            AddAssert("one of three", () => screen.GettingStarted?.DoneCount == 1);
+            AddAssert("a drill is next", () => button("Play a drill") is { IsPresent: true, IsPrimary: true });
+            AddAssert("the offset shows in the overview", () => text().Contains("| −35 ms |") && button("Test again")?.IsPresent == true);
+            AddAssert("one main action", () => screen.ChildrenOfType<OffbeatButton>().Count(b => b.IsPresent && b.IsPrimary) == 1);
+        }
+
+        [Test]
+        public void TestAVisualResultIsNotAnOffset()
+        {
+            AddStep("measure visually", () => profiles.Save(profiles.Current(), TempDatabase.Finished(OffsetTestMode.Visual, 20), null));
+            show();
+            AddAssert("still to do", () => screen.GettingStarted?.DoneCount == 0 && button("Find your offset")?.IsPrimary == true);
         }
 
         [Test]

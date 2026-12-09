@@ -125,8 +125,11 @@ namespace Offbeat.Game.Home
             return false;
         }
 
+        /// <summary>Raised once it's hidden, so Home can show what it was standing in for.</summary>
+        public event Action? Hidden;
+
         /// <summary>Hides it, for good if there's a database to remember that in.</summary>
-        public new void Hide()
+        public override void Hide()
         {
             try
             {
@@ -138,6 +141,7 @@ namespace Offbeat.Game.Home
             }
 
             this.FadeOut(100);
+            Hidden?.Invoke();
         }
 
         private static bool isHidden(LocalDatabase? database)
