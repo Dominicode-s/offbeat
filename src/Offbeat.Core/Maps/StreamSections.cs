@@ -8,7 +8,10 @@ namespace Offbeat.Core.Maps
     /// <summary>A run of a map's notes at 1/4 or closer: a stream (or a long burst) worth practising on its own.</summary>
     /// <param name="StartMs">When its first note is, in the map.</param>
     /// <param name="Bpm">The map's tempo there.</param>
-    /// <param name="Ticks">Each note's position from the first, in <see cref="DrillSpec.TICKS_PER_BEAT"/>ths of a beat.</param>
+    /// <param name="Ticks">
+    /// Each note's position in <see cref="DrillSpec.TICKS_PER_BEAT"/>ths of a beat, from the start of the beat the first
+    /// note falls in (so the first is 0 on the beat, 12 a 1/4 after it…).
+    /// </param>
     public sealed record StreamSection(double StartMs, double Bpm, IReadOnlyList<int> Ticks)
     {
         public int Notes => Ticks.Count;
@@ -80,8 +83,10 @@ namespace Offbeat.Core.Maps
         private static bool inStream(OsuBeatmap map, double previous, double next)
         {
             var timing = map.TimingAt(previous);
-            if (map.TimingAt(next) != timing)
-                return false; // a tempo change: a section keeps to one tempo
+
+            // A tempo change ends a section; a red line re-placed at the same tempo doesn't.
+            if (Math.Abs(map.TimingAt(next).BeatLengthMs - timing.BeatLengthMs) > 1e-6)
+                return false;
 
             double gap = next - previous;
             return gap > 0 && gap <= timing.BeatLengthMs / 4 * slack;
@@ -90,12 +95,26 @@ namespace Offbeat.Core.Maps
         private static StreamSection section(OsuBeatmap map, IReadOnlyList<double> taps, int from, int to)
         {
             var timing = map.TimingAt(taps[from]);
-            double ticksPerMs = DrillSpec.TICKS_PER_BEAT / timing.BeatLengthMs;
-            var ticks = new List<int>(to - from);
 
+            // A drill's tempo is 60 to 400 BPM: a map timed at half or double (a 42.5 BPM red line carrying 1/8 notes)
+            // is the same rhythm at a doubled or halved tempo, on a grid of half or twice the beats.
+            double beatLength = timing.BeatLengthMs;
+            while (60_000 / beatLength < DrillSpec.MIN_BPM)
+                beatLength /= 2;
+            while (60_000 / beatLength > DrillSpec.MAX_BPM)
+                beatLength *= 2;
+
+            double ticksPerMs = DrillSpec.TICKS_PER_BEAT / beatLength;
+
+            // Where in its beat the first note falls, so the metronome's clicks land on the map's beats, not on the
+            // first note of a stream that starts on an off-beat.
+            double sinceLine = (taps[from] - timing.TimeMs) * ticksPerMs;
+            int phase = (int)(((long)Math.Round(sinceLine, MidpointRounding.AwayFromZero) % DrillSpec.TICKS_PER_BEAT + DrillSpec.TICKS_PER_BEAT) % DrillSpec.TICKS_PER_BEAT);
+
+            var ticks = new List<int>(to - from);
             foreach (double time in slice(taps, from, to))
             {
-                int tick = (int)Math.Round((time - taps[from]) * ticksPerMs, MidpointRounding.AwayFromZero);
+                int tick = phase + (int)Math.Round((time - taps[from]) * ticksPerMs, MidpointRounding.AwayFromZero);
 
                 // An unusual snap can round two notes onto one tick: keep them apart.
                 if (ticks.Count > 0 && tick <= ticks[^1])
@@ -103,7 +122,7 @@ namespace Offbeat.Core.Maps
                 ticks.Add(tick);
             }
 
-            return new StreamSection(taps[from], timing.Bpm, ticks);
+            return new StreamSection(taps[from], 60_000 / beatLength, ticks);
         }
 
         private static IEnumerable<double> slice(IReadOnlyList<double> list, int from, int to)

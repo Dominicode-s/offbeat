@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading;
 using Offbeat.Core.Maps;
 
 namespace Offbeat.Game.Maps
@@ -27,7 +28,7 @@ namespace Offbeat.Game.Maps
         /// Difficulties in <paramref name="songsFolder"/> whose mapset folder or file name has every word of
         /// <paramref name="query"/> in it, sorted by name, at most <paramref name="max"/>.
         /// </summary>
-        public static IReadOnlyList<MapFile> Search(string songsFolder, string query, int max = 40)
+        public static IReadOnlyList<MapFile> Search(string songsFolder, string query, int max = 40, CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(songsFolder);
             string[] words = (query ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -35,27 +36,37 @@ namespace Offbeat.Game.Maps
                 return Array.Empty<MapFile>();
 
             var found = new List<MapFile>();
+            IEnumerable<string> sets;
 
             try
             {
-                foreach (string set in Directory.EnumerateDirectories(songsFolder))
+                sets = Directory.EnumerateDirectories(songsFolder);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return Array.Empty<MapFile>();
+            }
+
+            // Every folder is looked at (names only, which is quick), so a broad search finds the best matches, not the
+            // first folders on disk.
+            foreach (string set in sets)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                string setName = Path.GetFileName(set);
+
+                try
                 {
-                    string setName = Path.GetFileName(set);
                     foreach (string file in Directory.EnumerateFiles(set, "*.osu"))
                     {
                         string name = Path.GetFileNameWithoutExtension(file);
                         if (words.All(w => name.Contains(w, StringComparison.OrdinalIgnoreCase) || setName.Contains(w, StringComparison.OrdinalIgnoreCase)))
                             found.Add(new MapFile(file, name));
                     }
-
-                    // Enough to choose from: a broad search shouldn't read the whole library.
-                    if (found.Count >= max * 2)
-                        break;
                 }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // A folder that can't be read is skipped, with what was found so far.
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // One folder that can't be read is skipped, not the whole search.
+                }
             }
 
             return found.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Take(max).ToList();

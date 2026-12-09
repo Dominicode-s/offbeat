@@ -10,7 +10,7 @@ namespace Offbeat.Core.Tests.Maps
     public class MapsTest
     {
         /// <summary>
-        /// 200 BPM (300 ms a beat) from 1000 ms, 150 BPM from 10000 ms. A 16-note 1/4 stream at 2000 ms, a 5-note burst at
+        /// 200 BPM (300 ms a beat) from 1000 ms, 150 BPM from 10000 ms. A 16-note 1/4 stream at 2200 ms, a 5-note burst at
         /// 6000 ms, a spinner, then a 12-note stream at 150 BPM with one note 2 ms off the grid.
         /// </summary>
         private static string sample()
@@ -38,12 +38,12 @@ namespace Offbeat.Core.Tests.Maps
             };
 
             for (int i = 0; i < 16; i++)
-                lines.Add($"256,192,{2000 + i * 75},{(i == 0 ? 5 : 1)},0,0:0:0:0:");
+                lines.Add($"256,192,{2200 + i * 75},{(i == 0 ? 5 : 1)},0,0:0:0:0:");
             for (int i = 0; i < 5; i++)
                 lines.Add($"100,100,{6000 + i * 75},1,0,0:0:0:0:");
             lines.Add("256,192,8000,12,0,9000,0:0:0:0:");
             for (int i = 0; i < 12; i++)
-                lines.Add($"256,192,{11000 + i * 100 + (i == 5 ? 2 : 0)},2,0,B|300:200,1,100");
+                lines.Add($"256,192,{11200 + i * 100 + (i == 5 ? 2 : 0)},2,0,B|300:200,1,100");
 
             return string.Join("\r\n", lines);
         }
@@ -79,7 +79,7 @@ namespace Offbeat.Core.Tests.Maps
             var sections = StreamSections.Find(OsuBeatmap.Parse(sample()));
 
             Assert.That(sections, Has.Count.EqualTo(2), "the 5-note burst is too short");
-            Assert.That(sections[0].StartMs, Is.EqualTo(2000));
+            Assert.That(sections[0].StartMs, Is.EqualTo(2200));
             Assert.That(sections[0].Bpm, Is.EqualTo(200));
             Assert.That(sections[0].Ticks, Is.EqualTo(Enumerable.Range(0, 16).Select(i => i * DrillSpec.QUARTER)));
             Assert.That(sections[0].Describe(), Is.EqualTo("0:02 · 16 notes · 200 BPM"));
@@ -108,10 +108,48 @@ namespace Offbeat.Core.Tests.Maps
         }
 
         [Test]
+        public void TestNullNotesAreRefused() =>
+            Assert.Throws<FormatException>(() => DrillJson.Deserialize(
+                """{"kind":"map-section","version":1,"seed":0,"title":"x","bpm":180,"sourceBpm":180,"ticks":null,"tapStyle":"Any"}"""));
+
+        [Test]
+        public void TestARedLineAtTheSameTempoDoesNotSplitAStream()
+        {
+            string text = "osu file format v14\n[TimingPoints]\n0,300,4,2,0,60,1,0\n2600,300,4,2,0,60,1,0\n[HitObjects]\n"
+                          + string.Join("\n", Enumerable.Range(0, 16).Select(i => $"256,192,{2000 + i * 75},1,0"));
+            Assert.That(StreamSections.Find(OsuBeatmap.Parse(text)).Single().Notes, Is.EqualTo(16));
+        }
+
+        [Test]
+        public void TestAnOffBeatStartKeepsItsPlaceInTheBeat()
+        {
+            // Beats every 300 ms from 0; the stream starts a 1/4 after the beat at 2100.
+            string text = "osu file format v14\n[TimingPoints]\n0,300,4,2,0,60,1,0\n[HitObjects]\n"
+                          + string.Join("\n", Enumerable.Range(0, 12).Select(i => $"256,192,{2175 + i * 75},1,0"));
+            var ticks = StreamSections.Find(OsuBeatmap.Parse(text)).Single().Ticks;
+            Assert.That(ticks[0], Is.EqualTo(DrillSpec.QUARTER));
+            Assert.That(ticks[1], Is.EqualTo(2 * DrillSpec.QUARTER));
+        }
+
+        [Test]
+        public void TestASlowRedLineIsDoubled()
+        {
+            // Timed at 42.5 BPM with 1/8 notes: the same rhythm as 1/4 notes at 85 BPM.
+            double beat = 60_000 / 42.5;
+            string text = $"osu file format v14\n[TimingPoints]\n0,{beat.ToString(System.Globalization.CultureInfo.InvariantCulture)},4,2,0,60,1,0\n[HitObjects]\n"
+                          + string.Join("\n", Enumerable.Range(0, 12).Select(i => $"256,192,{Math.Round(i * beat / 8)},1,0"));
+            var section = StreamSections.Find(OsuBeatmap.Parse(text)).Single();
+            Assert.That(section.Bpm, Is.EqualTo(85).Within(1e-9));
+            Assert.That(section.Ticks[1], Is.EqualTo(DrillSpec.QUARTER));
+            Assert.DoesNotThrow(() => section.ToDrill("slow").Validate());
+        }
+
+        [Test]
         public void TestNothingChosenYet() =>
             Assert.That(Assert.Throws<ArgumentException>(() => new MapSectionDrill().Validate())!.Message, Does.StartWith("Choose a map"));
 
-        [TestCase(new[] { 5, 12 }, "tick 0")]
+        [TestCase(new[] { 48, 60 }, "first beat")]
+        [TestCase(new[] { -1, 12 }, "first beat")]
         [TestCase(new[] { 0, 12, 12 }, "in order")]
         [TestCase(new[] { 0 }, "between 2")]
         public void TestBadNotes(int[] ticks, string why) =>

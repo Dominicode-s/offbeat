@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using Offbeat.Core.Drills;
 using Offbeat.Core.Maps;
@@ -24,7 +25,8 @@ namespace Offbeat.Game.Maps
         private readonly FillFlowContainer files, difficulties, sections;
         private readonly SpriteText heading;
         private readonly Notice message;
-        private int generation; // the latest search or open: older results are dropped
+        private int searchRun, openRun; // the latest of each: older results are dropped
+        private CancellationTokenSource? searching;
 
         /// <summary>Raised when the player picks a section.</summary>
         public event Action<MapSectionDrill>? Chosen;
@@ -83,14 +85,17 @@ namespace Offbeat.Game.Maps
         /// <summary>Searches the Songs folder for <paramref name="query"/> straight away (the box waits for typing to settle).</summary>
         public Task Search(string query)
         {
-            int run = ++generation;
-            clear(files: true);
+            int run = ++searchRun;
+            searching?.Cancel();
+            files.Clear();
+            message.Text = string.Empty;
             if (songsFolder == null || string.IsNullOrWhiteSpace(query))
                 return Task.CompletedTask;
 
-            return Task.Run(() => MapLibrary.Search(songsFolder, query)).ContinueWith(t => Schedule(() =>
+            var cancellation = (searching = new CancellationTokenSource()).Token;
+            return Task.Run(() => MapLibrary.Search(songsFolder, query, cancellation: cancellation), cancellation).ContinueWith(t => Schedule(() =>
             {
-                if (run != generation)
+                if (run != searchRun || t.IsCanceled)
                     return;
                 if (t.IsFaulted || t.Result.Count == 0)
                 {
@@ -109,13 +114,13 @@ namespace Offbeat.Game.Maps
         /// <summary>Opens a .osu or .osz and lists what's in it.</summary>
         public Task Open(string path)
         {
-            int run = ++generation;
-            clear(files: false);
+            int run = ++openRun;
+            clear();
             heading.Text = "Reading…";
 
             return Task.Run(() => MapLibrary.Open(path)).ContinueWith(t => Schedule(() =>
             {
-                if (run != generation)
+                if (run != openRun)
                     return;
                 heading.Text = string.Empty;
 
@@ -179,24 +184,32 @@ namespace Offbeat.Game.Maps
             heading.Alpha = heading.Text.ToString().Length > 0 ? 1 : 0;
         }
 
+        private int typed;
+
         private void scheduleSearch(string query)
         {
-            int run = ++generation;
+            int run = ++typed;
             Scheduler.AddDelayed(() =>
             {
-                if (run == generation)
+                if (run == typed)
                     _ = Search(query);
             }, search_delay_ms);
         }
 
-        private void clear(bool files)
+        /// <summary>Clears what an open showed (the search results stay until a map's read).</summary>
+        private void clear()
         {
             message.Text = string.Empty;
             heading.Text = string.Empty;
-            if (files)
-                this.files.Clear();
             difficulties.Clear();
             sections.Clear();
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            searching?.Cancel();
+            searching?.Dispose();
+            base.Dispose(isDisposing);
         }
 
         private static FillFlowContainer list() => new FillFlowContainer

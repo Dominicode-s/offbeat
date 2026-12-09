@@ -712,7 +712,6 @@ namespace Offbeat.Game.Screens
         /// <summary>What Start will play, beside it; or why it can't, in place of that.</summary>
         private void showDrillSummary()
         {
-
             drillSummary.Text = editor.Problem ?? editor.Spec.Describe();
             drillSummary.Colour = editor.Problem == null ? OffbeatColours.PAPER : OffbeatColours.HIT_50;
         }

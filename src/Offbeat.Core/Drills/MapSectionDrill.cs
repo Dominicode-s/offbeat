@@ -31,7 +31,10 @@ namespace Offbeat.Core.Drills
         [JsonRequired]
         public double SourceBpm { get; init; } = 180;
 
-        /// <summary>Each note's position from the first, in <see cref="DrillSpec.TICKS_PER_BEAT"/>ths of a beat, rising.</summary>
+        /// <summary>
+        /// Each note's position in <see cref="DrillSpec.TICKS_PER_BEAT"/>ths of a beat, rising, counted from the start of the
+        /// first note's beat: the drill starts on a beat, like the map's clicks.
+        /// </summary>
         [JsonRequired]
         public int[] Ticks { get; init; } = [];
 
@@ -50,6 +53,10 @@ namespace Offbeat.Core.Drills
 
         protected override void ValidateParameters()
         {
+            // Read from JSON, "ticks": null gets through: refuse it like any bad value.
+            if (Ticks is null || Title is null)
+                throw new ArgumentException("A map section needs its title and notes.", nameof(Ticks));
+
             // Not a parameter out of range but nothing chosen yet: what the library's "Map" starts as.
             if (Ticks.Length == 0)
                 throw new ArgumentException("Choose a map and one of its sections below.", nameof(Ticks));
@@ -61,8 +68,8 @@ namespace Offbeat.Core.Drills
             CheckDefined(TapStyle, nameof(TapStyle));
             CheckRange(Ticks.Length, 2, MAX_NOTES, nameof(Ticks));
 
-            if (Ticks[0] != 0)
-                throw new ArgumentException("The first note must be at tick 0.", nameof(Ticks));
+            if (Ticks[0] < 0 || Ticks[0] >= TICKS_PER_BEAT)
+                throw new ArgumentException("The first note must fall within the first beat.", nameof(Ticks));
             for (int i = 1; i < Ticks.Length; i++)
             {
                 if (Ticks[i] <= Ticks[i - 1])

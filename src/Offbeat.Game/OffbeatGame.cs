@@ -135,11 +135,18 @@ namespace Offbeat.Game
             shell.Navigate(Math.Max(0, shell.Rail.Items.ToList().FindIndex(i => string.Equals(i.Title, InitialScreen, StringComparison.OrdinalIgnoreCase))));
         }
 
-        /// <summary>From the window's thread: handled on the update thread.</summary>
+        /// <summary>A file dropped on the window (from the window's thread: handled on the update thread).</summary>
         private void onDragDrop(string path) => Schedule(() =>
         {
             if (!Maps.MapImports.IsBeatmap(path) || shell.InputLocked)
                 return;
+
+            // Mid-way through a plan, the map is for that plan: going to Drills would throw the edits away.
+            if (shell.CurrentScreen is TrainingScreen { Editor: Training.PlanEditor editor })
+            {
+                editor.OpenMap(path);
+                return;
+            }
 
             mapImports.Request(path);
             shell.NavigateTo("Drills");

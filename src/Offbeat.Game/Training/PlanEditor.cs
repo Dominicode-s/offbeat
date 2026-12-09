@@ -136,6 +136,14 @@ namespace Offbeat.Game.Training
             show();
         }
 
+        /// <summary>Opens a dropped beatmap in the drill being added, as a Map drill.</summary>
+        public void OpenMap(string path)
+        {
+            if (drill.Spec is not MapSectionDrill)
+                drill.Load(new MapSectionDrill());
+            _ = mapPicker.Open(path);
+        }
+
         /// <summary>The plan as it stands.</summary>
         public TrainingPlan Plan => new TrainingPlan(name.Text.Trim(), description.Text.Trim(),
             sessions.Select(s => new PlanSession(s.Name, s.Items.ToArray())).ToArray());
