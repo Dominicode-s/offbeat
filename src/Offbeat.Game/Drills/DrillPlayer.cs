@@ -68,7 +68,11 @@ namespace Offbeat.Game.Drills
         private HitErrorBar errorBar = null!;
         private Stat combo = null!, accuracy = null!, unstableRate = null!, tapRate = null!;
         private Stat? ghostStat;
-        private SpriteText status = null!;
+        private SpriteText status = null!, countIn = null!, drift = null!;
+        private osu.Framework.Graphics.Shapes.Box progress = null!;
+        private readonly RecentDrift recentDrift = new RecentDrift();
+        private int? countInShown;
+        private double? driftShown;
 
         public DrillPlayer(DrillSpec spec, DrillSettings settings)
         {
@@ -92,6 +96,9 @@ namespace Offbeat.Game.Drills
 
         /// <summary>How the race stands, as shown (for tests).</summary>
         public string? GhostReadout => ghostStat?.Value;
+
+        /// <summary>The drift readout as shown (for tests).</summary>
+        public string DriftReadout => drift?.Text.ToString() ?? string.Empty;
 
         /// <summary>The finished run, once it's over.</summary>
         public DrillRun? Run { get; private set; }
@@ -143,12 +150,43 @@ namespace Offbeat.Game.Drills
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
                                 Direction = FillDirection.Vertical,
-                                Padding = new MarginPadding { Horizontal = 24, Top = 16, Bottom = 32 },
+                                Padding = new MarginPadding { Horizontal = 24, Top = 16, Bottom = 24 },
                                 Spacing = new osuTK.Vector2(0, 8),
                                 Children = new Drawable[]
                                 {
                                     lane = new DrillLane(),
                                     errorBar = new HitErrorBar(windows) { Anchor = Anchor.TopCentre, Origin = Anchor.TopCentre },
+                                    drift = new SpriteText
+                                    {
+                                        Anchor = Anchor.TopCentre,
+                                        Origin = Anchor.TopCentre,
+                                        Font = OffbeatFont.Sans(OffbeatFont.BODY),
+                                        Colour = OffbeatColours.MUTED,
+                                    },
+                                },
+                            },
+                            // The count-in, big over the lane: the beats you'd otherwise have to count from the clicks.
+                            countIn = new SpriteText
+                            {
+                                Anchor = Anchor.TopCentre,
+                                Origin = Anchor.Centre,
+                                Y = 16 + DrillLane.HEIGHT / 2,
+                                Font = OffbeatFont.Mono(OffbeatFont.FIGURE),
+                                // Muted: the first notes are already crossing the lane behind it.
+                                Colour = OffbeatColours.MUTED,
+                                Alpha = 0,
+                            },
+                            // How far through: a hairline along the bottom of the field.
+                            new Container
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                Height = 2,
+                                Anchor = Anchor.BottomLeft,
+                                Origin = Anchor.BottomLeft,
+                                Children = new Drawable[]
+                                {
+                                    new osu.Framework.Graphics.Shapes.Box { RelativeSizeAxes = Axes.Both, Colour = OffbeatColours.RULE },
+                                    progress = new osu.Framework.Graphics.Shapes.Box { RelativeSizeAxes = Axes.Both, Width = 0, Colour = OffbeatColours.MUTED },
                                 },
                             },
                         },
@@ -204,6 +242,8 @@ namespace Offbeat.Game.Drills
             lastTapTime = long.MinValue;
             lane.Reset();
             errorBar.Clear();
+            recentDrift.Clear();
+            showDrift();
 
             metronome!.BeatVolume = 1; // the count-in always clicks
             metronome.Start(DrillRun.MetronomeBpm(Spec, index), lead_in, accentEvery: 4);
@@ -279,6 +319,8 @@ namespace Offbeat.Game.Drills
             {
                 errorBar.Add(offset);
                 errorBar.SetMean(judge.Stats.MeanErrorMs);
+                recentDrift.Add(offset);
+                showDrift();
             }
         }
 
@@ -304,9 +346,40 @@ namespace Offbeat.Game.Drills
 
             lane.Show(chart, judge, now);
             showStats(judge.Snapshot(now), now);
+            showCountIn(DrillFeedback.CountInBeat(now, beatNanos));
+            progress.Width = DrillFeedback.Progress(now, chart.DurationNanos);
 
             if (judge.IsComplete || now > chart.DurationNanos + windows.MehNanos + finish_grace_ms * 1e6)
                 finishSet();
+        }
+
+        private void showCountIn(int? beat)
+        {
+            if (beat == countInShown)
+                return;
+
+            countInShown = beat;
+            if (beat is int b)
+            {
+                countIn.Text = b.ToString(CultureInfo.InvariantCulture);
+                countIn.FadeTo(1).ScaleTo(1.15f).ScaleTo(1, 150, Easing.OutQuint);
+            }
+            else
+            {
+                countIn.FadeOut(150);
+            }
+        }
+
+        /// <summary>Where the last few taps have landed; only re-formatted when it moves.</summary>
+        private void showDrift()
+        {
+            double? mean = recentDrift.MeanMs;
+            if (mean == driftShown)
+                return;
+
+            driftShown = mean;
+            drift.Text = DrillFeedback.DescribeDrift(mean);
+            drift.Colour = mean is double m && Math.Abs(m) >= DrillFeedback.ON_TIME_MS ? OffbeatColours.PAPER : OffbeatColours.MUTED;
         }
 
         private void updateSpeedTest(long now)
