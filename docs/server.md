@@ -8,8 +8,8 @@ the same `Offbeat.Core` code the client uses, so a score is never taken on the c
 1. Install Docker with the compose plugin.
 2. `cp deploy/.env.example deploy/.env`, then set `POSTGRES_PASSWORD` (e.g. `openssl rand -base64 32`).
 3. `docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build`
-4. Point the reverse proxy at `http://127.0.0.1:8080` and have it terminate TLS. A proxy on the host reaches the server
-   through the compose network's gateway, `172.30.0.1`, which is the default `TRUSTED_PROXY`; a proxy in a container on
+4. Point the reverse proxy at `http://127.0.0.1:8080` (or the `PORT` set in `.env`, if 8080 is taken) and have it terminate TLS.
+   A proxy on the host reaches the server through the compose network's gateway, `172.30.0.1`, which is the default `TRUSTED_PROXY`; a proxy in a container on
    that network needs its own address (or `172.30.0.0/24`). Only trusted addresses' `X-Forwarded-For` /
    `X-Forwarded-Proto` are believed, and with none set, nobody's are.
 5. Check `https://<your host>/healthz` says `{"status":"ok","database":"ok"}`.
